@@ -5,8 +5,11 @@ import pandas as pd
 import yfinance as yf
 
 
-RAW_DIR = Path("data/raw/universe")
-PROCESSED_DIR = Path("data/processed/universe")
+# Get project root (parent of scripts/)
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+RAW_DIR = PROJECT_ROOT / "data/raw/universe"
+PROCESSED_DIR = PROJECT_ROOT / "data/processed/universe"
 
 INPUT_FILE = RAW_DIR / "Initial universe.xlsx"
 DAILY_OUTPUT = PROCESSED_DIR / "df_init_univ_daily_10y.csv"
