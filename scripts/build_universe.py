@@ -15,18 +15,20 @@ INPUT_FILE = RAW_DIR / "Initial universe.xlsx"
 DAILY_OUTPUT = PROCESSED_DIR / "df_init_univ_daily_10y.csv"
 MONTHLY_OUTPUT = PROCESSED_DIR / "df_init_univ_monthly_10y.csv"
 
-
 def compute_10y_window():
-    today = datetime.today()
-    same_date_last_month = today - relativedelta(months=1)
-    first_of_last_month = same_date_last_month.replace(day=1)
-    end_date = first_of_last_month - timedelta(days=1)
+    return pd.Timestamp("2015-05-31"), pd.Timestamp("2025-06-30")
 
-    day_10y_ago = end_date - relativedelta(years=10)
-    first_of_last_month_10y_ago = day_10y_ago.replace(day=1)
-    start_date = first_of_last_month_10y_ago - timedelta(days=1)
+# def compute_10y_window():
+#     today = datetime.today()
+#     same_date_last_month = today - relativedelta(months=1)
+#     first_of_last_month = same_date_last_month.replace(day=1)
+#     end_date = first_of_last_month - timedelta(days=1)
 
-    return start_date, end_date
+#     day_10y_ago = end_date - relativedelta(years=10)
+#     first_of_last_month_10y_ago = day_10y_ago.replace(day=1)
+#     start_date = first_of_last_month_10y_ago - timedelta(days=1)
+
+#     return start_date, end_date
 
 
 def read_universe(file_path: Path):
@@ -45,7 +47,7 @@ def download_ticker_data(ticker, start_date, end_date):
 
     hist = yf_ticker.history(
         start=start_date,
-        end=end_date,
+        end=end_date + pd.Timedelta(days=1),
         interval="1d"
     )
 
@@ -84,11 +86,14 @@ def build_universe():
             print(f"Error downloading {t}: {e}")
 
     df_daily = pd.concat(all_data, ignore_index=True)
+    df_daily = df_daily.drop(columns=['Open','High','Low','Volume','Dividends','Stock Splits','Capital Gains'])
 
     print("Generating monthly dataset...")
-    df_daily["Date"] = pd.to_datetime(df_daily["Date"], utc=True).dt.tz_localize(None)
-
+    # df_daily["Date"] = pd.to_datetime(df_daily["Date"], utc=True).dt.tz_localize(None)
+    df_daily['Date'] = pd.to_datetime(df_daily['Date'], utc=True).dt.tz_convert('Europe/London').dt.tz_localize(None)
     df_daily["YearMonth"] = df_daily["Date"].dt.to_period("M")
+    df_daily['Date'] = df_daily['Date'].dt.strftime('%Y-%m-%d')
+
 
     df_monthly = (
         df_daily.sort_values("Date")
@@ -96,6 +101,8 @@ def build_universe():
         .last()
         .reset_index()
     )
+    df_daily = df_daily.drop(columns=['YearMonth'])
+    df_monthly = df_monthly.drop(columns=['YearMonth'])
 
     PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
 

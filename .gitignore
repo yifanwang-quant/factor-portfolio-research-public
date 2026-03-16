@@ -18,3 +18,5 @@ data/processed/
 
 # Interview practice scratch (not tracked)
 drills/
+
+.vscode/
