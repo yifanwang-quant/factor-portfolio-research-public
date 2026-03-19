@@ -136,7 +136,7 @@ def prepare_universe_monthly_10y(
 # -------------------------
 
 def prepare_universe_daily_10y(
-    df_univ_daily: pd.DataFrame,
+    df_init_univ_daily_10y: pd.DataFrame,
     df_rf_daily: pd.DataFrame,
 ) -> pd.DataFrame:
     """
@@ -149,17 +149,35 @@ def prepare_universe_daily_10y(
     - merge RF on Date (Timestamp normalized on both sides)
     - compute Excess_return = Return - RF
     """
-    df = sort_by_ticker_date(df_univ_daily)
+    df_rf_daily = df_rf_daily.reset_index()
+    df_rf_daily['Date'] = pd.to_datetime(df_rf_daily['Date']).dt.date
 
-    df = compute_return(df, "Close")
-    df = df.dropna(subset=["Return"])  # only first obs per ticker
+    df_init_univ_daily_10y['Return'] = df_init_univ_daily_10y.groupby('Ticker')['Close'].pct_change()
+    df_init_univ_daily_10y.dropna(subset=['Return'], inplace=True)
+    df_init_univ_daily_10y['Date'] = pd.to_datetime(df_init_univ_daily_10y['Date']).dt.date
+    df_init_univ_daily_10y = df_init_univ_daily_10y.reset_index()
+    df_init_univ_daily_10y = df_init_univ_daily_10y.merge(df_rf_daily, on='Date', how='left')
+    df_init_univ_daily_10y['RF'] = df_init_univ_daily_10y['RF'].astype(float)
+    df_init_univ_daily_10y['RF'] = df_init_univ_daily_10y.groupby('Ticker')['RF'].ffill()
+    df_init_univ_daily_10y['Excess_return'] = df_init_univ_daily_10y['Return'] - df_init_univ_daily_10y['RF']
+    return df_init_univ_daily_10y
 
-    # RF merge: normalize both sides to midnight timestamps
-    rf = standardize_rf_daily(df_rf_daily)
-    df["Date"] = pd.to_datetime(df["Date"], errors="coerce").dt.normalize()
+    #=================================
+    # df = sort_by_ticker_date(df_univ_daily)
 
-    df = df.merge(rf, on="Date", how="left")
+    # df = compute_return(df, "Close")
+    # df = df.dropna(subset=["Return"])  # only first obs per ticker
 
-    df["Excess_return"] = df["Return"] - df["RF"]
+    # # RF merge: normalize both sides to midnight timestamps
+    # rf = standardize_rf_daily(df_rf_daily)
+    
+    # df["Date"] = pd.to_datetime(df["Date"], errors="coerce").dt.normalize()
 
-    return df.reset_index(drop=True)
+    # df = df.merge(rf, on="Date", how="left")
+    # df['RF'] = df['RF'].astype(float)
+    # df['RF'] = df.groupby('Ticker')['RF'].ffill()
+
+
+    # df["Excess_return"] = df["Return"] - df["RF"]
+
+    # return df.reset_index(drop=True)
