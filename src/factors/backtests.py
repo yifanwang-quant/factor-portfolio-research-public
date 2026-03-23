@@ -36,6 +36,13 @@ def prepare_factor_return_data(
     factor_excess_returns : pd.DataFrame
         Excess factor returns indexed by Date.
     """
+    # Ensure Date is a column (not index)
+    if "Date" not in df_factors_daily.columns:
+        df_factors_daily = df_factors_daily.reset_index()
+
+    if "Date" not in df_rf_daily.columns:
+        df_rf_daily = df_rf_daily.reset_index()
+        
     if factors is None:
         factors = ["Momentum", "Market", "Value", "Quality"]
 
@@ -228,8 +235,8 @@ def compute_factor_market_rolling_regression(
     betas_df = pd.DataFrame(betas, index=df.index)
 
     if sample_quarter_end:
-        alphas_plot = alphas_df.resample("Q").last().dropna(how="all")
-        betas_plot = betas_df.resample("Q").last().dropna(how="all")
+        alphas_plot = alphas_df.resample("QE").last().dropna(how="all")
+        betas_plot = betas_df.resample("QE").last().dropna(how="all")
     else:
         alphas_plot = alphas_df
         betas_plot = betas_df
