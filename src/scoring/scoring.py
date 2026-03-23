@@ -7,6 +7,15 @@ from src.metrics.perf import (
     sortino_ratio,
     max_drawdown,
 )
+from src.metrics.correlation import (
+    DEFAULT_PERIODS,
+    DEFAULT_PERIOD_WEIGHTS,
+    prepare_returns_matrix,
+    equal_weights,
+    compute_universe_weighted_corr_results,
+    compute_universe_composite_weighted_corr,
+    compute_security_correlation_table,
+)
 from src.utils.checks import require_columns
 
 
@@ -42,7 +51,6 @@ def compute_risk_return_score(df_init_univ_daily_10y: pd.DataFrame) -> pd.DataFr
         context="compute_risk_return_score input",
     )
 
-    # --- Periods and weights ---
     periods = {
         "3M": 63,
         "6M": 126,
@@ -66,7 +74,6 @@ def compute_risk_return_score(df_init_univ_daily_10y: pd.DataFrame) -> pd.DataFr
         "Max Drawdown": 0.2,
     }
 
-    # --- Step 1: Compute metrics for each ticker & period ---
     df = df_init_univ_daily_10y.copy()
     df["Date"] = pd.to_datetime(df["Date"])
     df = df.sort_values(["Ticker", "Date"])
@@ -105,7 +112,6 @@ def compute_risk_return_score(df_init_univ_daily_10y: pd.DataFrame) -> pd.DataFr
             ]
         )
 
-    # --- Step 2: Z-score normalization per period ---
     z_scores = metrics_df.copy()
     for metric in metric_weights.keys():
         for period_name in periods.keys():
@@ -124,7 +130,6 @@ def compute_risk_return_score(df_init_univ_daily_10y: pd.DataFrame) -> pd.DataFr
                 metrics_df.loc[mask, metric] - mean_val
             ) / (std_val + 1e-9)
 
-    # --- Step 3: Period-weighted Z-score for each metric ---
     metric_scores = []
     for metric in metric_weights.keys():
         for ticker in z_scores["Ticker"].unique():
@@ -146,7 +151,6 @@ def compute_risk_return_score(df_init_univ_daily_10y: pd.DataFrame) -> pd.DataFr
 
     metric_scores_df = pd.DataFrame(metric_scores)
 
-    # --- Step 4: Rank each metric across universe ---
     metric_scores_pivot = (
         metric_scores_df.pivot(index="Ticker", columns="Metric", values="Weighted Z")
         .reset_index()
@@ -166,7 +170,6 @@ def compute_risk_return_score(df_init_univ_daily_10y: pd.DataFrame) -> pd.DataFr
         "Max Drawdown"
     ].rank(ascending=False, method="first")
 
-    # --- Step 5: Compute composite score and rank ---
     for metric in metric_weights.keys():
         df_hist_comp_score[metric] = (
             df_hist_comp_score[metric] * metric_weights[metric]
@@ -176,28 +179,131 @@ def compute_risk_return_score(df_init_univ_daily_10y: pd.DataFrame) -> pd.DataFr
         list(metric_weights.keys())
     ].sum(axis=1)
 
-    # Normalize to 0-100
-    df_hist_comp_score["Composite Score Normalized"] = 100 * (
-        (
-            df_hist_comp_score["Composite Score"]
-            - df_hist_comp_score["Composite Score"].min()
-        )
-        / (
-            df_hist_comp_score["Composite Score"].max()
-            - df_hist_comp_score["Composite Score"].min()
-        )
+    score_range = (
+        df_hist_comp_score["Composite Score"].max()
+        - df_hist_comp_score["Composite Score"].min()
     )
+    if score_range == 0:
+        df_hist_comp_score["Composite Score Normalized"] = 100.0
+    else:
+        df_hist_comp_score["Composite Score Normalized"] = 100 * (
+            (
+                df_hist_comp_score["Composite Score"]
+                - df_hist_comp_score["Composite Score"].min()
+            )
+            / score_range
+        )
 
-    # Final composite rank (1 = best)
     df_hist_comp_score["Rank"] = (
         df_hist_comp_score["Composite Score Normalized"]
         .rank(ascending=False)
         .astype(int)
     )
 
-    # Sort by best composite rank
     df_hist_comp_score = (
         df_hist_comp_score.sort_values("Rank", ascending=True).reset_index(drop=True)
     )
 
     return df_hist_comp_score
+
+
+def compute_correlation_score(
+    df_init_univ_daily_10y: pd.DataFrame,
+    exclude_etfs: bool = True,
+    periods: dict | None = None,
+    period_weights: dict | None = None,
+) -> tuple[pd.DataFrame, dict[str, float], float, pd.DataFrame]:
+    """
+    Replicate notebook Cell 6: stock selection by pairwise correlations.
+
+    Parameters
+    ----------
+    df_init_univ_daily_10y : pd.DataFrame
+        Expected to contain at least:
+        - Date
+        - Ticker
+        - Return
+        - SecurityType (optional, only needed if exclude_etfs=True and present)
+    exclude_etfs : bool, default True
+        If True and SecurityType exists, exclude ETFs.
+    periods : dict, optional
+        Lookback periods. Defaults to notebook values.
+    period_weights : dict, optional
+        Weights across periods. Defaults to notebook values.
+
+    Returns
+    -------
+    tuple
+        (
+            df_corr_comp_score,
+            weighted_corr_results,
+            composite_weighted_corr,
+            security_corr_df,
+        )
+    """
+    require_columns(
+        df_init_univ_daily_10y,
+        ["Date", "Ticker", "Return"],
+        context="compute_correlation_score input",
+    )
+
+    periods = periods or DEFAULT_PERIODS
+    period_weights = period_weights or DEFAULT_PERIOD_WEIGHTS
+
+    df_returns = prepare_returns_matrix(
+        df_init_univ_daily_10y=df_init_univ_daily_10y,
+        exclude_etfs=exclude_etfs,
+    )
+
+    if df_returns.empty or len(df_returns.columns) == 0:
+        empty_rank = pd.DataFrame(
+            columns=["Ticker", "Composite_Weighted_Corr", "Rank"]
+        )
+        empty_security = pd.DataFrame(
+            columns=list(periods.keys()) + ["Composite"]
+        )
+        return empty_rank, {}, np.nan, empty_security
+
+    weights = equal_weights(df_returns.columns)
+
+    weighted_corr_results = compute_universe_weighted_corr_results(
+        df_returns=df_returns,
+        weights=weights,
+        periods=periods,
+    )
+
+    composite_weighted_corr = compute_universe_composite_weighted_corr(
+        weighted_corr_results=weighted_corr_results,
+        period_weights=period_weights,
+    )
+
+    security_corr_df = compute_security_correlation_table(
+        df_returns=df_returns,
+        weights=weights,
+        periods=periods,
+        period_weights=period_weights,
+    )
+
+    df_corr_comp_score = (
+        security_corr_df["Composite"]
+        .sort_values(ascending=False)
+        .reset_index()
+    )
+    df_corr_comp_score.columns = ["Ticker", "Composite_Weighted_Corr"]
+
+    df_corr_comp_score = (
+        df_corr_comp_score.assign(
+            Rank=df_corr_comp_score["Composite_Weighted_Corr"]
+            .rank(ascending=True, method="min")
+            .astype(int)
+        )
+        .sort_values(by="Rank")
+        .reset_index(drop=True)
+    )
+
+    return (
+        df_corr_comp_score,
+        weighted_corr_results,
+        composite_weighted_corr,
+        security_corr_df,
+    )
