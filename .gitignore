@@ -20,3 +20,5 @@ data/processed/
 drills/
 
 .vscode/
+
+src/factors/rolling_regression1.py
