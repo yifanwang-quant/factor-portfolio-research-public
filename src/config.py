@@ -1,24 +1,37 @@
 from __future__ import annotations
 from pathlib import Path
 
-def get_project_root(markers=("pyproject.toml", ".git", "data")) -> Path:
-    """
-    Find project root by walking up from this file's location until we see
-    one of the marker files/folders.
-    """
-    here = Path(__file__).resolve()
-    for parent in (here, *here.parents):
-        if any((parent / m).exists() for m in markers):
-            return parent
-    # Fallback: assume repo root is two levels up: repo/src/config.py -> repo/
-    return here.parents[1]
 
-PROJECT_ROOT: Path = get_project_root()
+# -----------------------------------------------------------
+# Project Root (repo/)
+# -----------------------------------------------------------
+# Assumes this file is located at:
+# repo/src/config.py
+PROJECT_ROOT: Path = Path(__file__).resolve().parents[1]
 
+
+# -----------------------------------------------------------
+# Data Directories
+# -----------------------------------------------------------
 DATA_DIR: Path = PROJECT_ROOT / "data"
-UNIVERSE_DIR: Path = DATA_DIR / "universe"
-FACTORS_DIR: Path = DATA_DIR / "factors"
-OUTPUT_DIR: Path = PROJECT_ROOT / "outputs"
+RAW_DIR: Path = DATA_DIR / "raw"
+PROCESSED_DIR: Path = DATA_DIR / "processed"
 
+
+# -----------------------------------------------------------
+# Subdirectories (optional but recommended)
+# -----------------------------------------------------------
+UNIVERSE_DIR: Path = RAW_DIR / "universe"
+FACTORS_DIR: Path = RAW_DIR / "factors"
+
+
+# -----------------------------------------------------------
+# Utility: ensure directories exist
+# -----------------------------------------------------------
 def ensure_dirs() -> None:
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    """
+    Create essential directories if they don't exist.
+    Safe to call multiple times.
+    """
+    for path in [DATA_DIR, RAW_DIR, PROCESSED_DIR]:
+        path.mkdir(parents=True, exist_ok=True)
