@@ -4,6 +4,12 @@ import pandas as pd
 
 from src.utils.io import data_path, read_csv
 
+YF_SYMBOL_OVERRIDES = {
+    "MMC": "MRSH",
+}
+
+def to_yf_ticker(ticker: str) -> str:
+    return YF_SYMBOL_OVERRIDES.get(str(ticker).strip(), ticker)
 
 # ----------------------------
 # Universe loaders
