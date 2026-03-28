@@ -1,158 +1,159 @@
 from __future__ import annotations
 
 import numpy as np
-import pandas as pd
 import cvxpy as cp
 
-
-def _as_series(mu: pd.Series | pd.DataFrame) -> pd.Series:
-    if isinstance(mu, pd.DataFrame):
-        if mu.shape[1] != 1:
-            raise ValueError("mu DataFrame must have exactly one column.")
-        return mu.iloc[:, 0]
-    return mu.copy()
+from src.portfolio.constraints import ensure_psd
 
 
-def _cov_sqrt_psd(cov: pd.DataFrame) -> np.ndarray:
+def solve_bl_mean_variance(
+    mu: np.ndarray,
+    sigma: np.ndarray,
+    tickers: list[str],
+    etf_names: list[str],
+    lam: float,
+    maximize: bool = True,
+    long_only: bool = True,
+    etf_target: float = 0.10,
+    band: float = 0.05,
+    max_solver: str = "ECOS",
+    min_solver: str = "OSQP",
+) -> dict[str, object]:
     """
-    Robust square root of PSD covariance matrix using eigen decomposition.
+    Solve BL mean-variance optimization with:
+    - budget constraint
+    - optional long-only
+    - ETF lower/upper band constraints
     """
-    s = cov.values
-    eigvals, eigvecs = np.linalg.eigh(s)
-    eigvals = np.clip(eigvals, 0, None)
-    sqrt_s = eigvecs @ np.diag(np.sqrt(eigvals))
-    return sqrt_s.T
+    mu = np.asarray(mu, dtype=float).ravel()
+    sigma = ensure_psd(np.asarray(sigma, dtype=float))
+    n = mu.shape[0]
 
-
-def solve_mean_variance_long_only(
-    posterior_mean: pd.Series,
-    cov: pd.DataFrame,
-    risk_aversion: float,
-    etf_tickers: list[str] | None = None,
-    etf_min_weight: float = 0.05,
-    etf_max_weight: float = 0.15,
-) -> pd.Series:
-    """
-    Long-only constrained mean-variance optimization with per-ETF bounds.
-    """
-    mu = _as_series(posterior_mean)
-    tickers = list(mu.index)
-    s = cov.loc[tickers, tickers].values
-
-    n = len(tickers)
     w = cp.Variable(n)
 
-    constraints = [
-        cp.sum(w) == 1,
-        w >= 0,
-    ]
+    if maximize:
+        objective = cp.Maximize(mu @ w - 0.5 * lam * cp.quad_form(w, sigma))
+    else:
+        objective = cp.Minimize(0.5 * lam * cp.quad_form(w, sigma) - mu @ w)
 
-    if etf_tickers is not None:
-        ticker_to_idx = {t: i for i, t in enumerate(tickers)}
-        for etf in etf_tickers:
-            if etf in ticker_to_idx:
-                idx = ticker_to_idx[etf]
-                constraints += [
-                    w[idx] >= etf_min_weight,
-                    w[idx] <= etf_max_weight,
-                ]
+    constraints = [cp.sum(w) == 1]
 
-    objective = cp.Maximize(mu.values @ w - 0.5 * risk_aversion * cp.quad_form(w, s))
-    problem = cp.Problem(objective, constraints)
-    problem.solve(solver=cp.SCS, verbose=False)
+    if long_only:
+        constraints += [w >= 0]
 
-    if w.value is None:
-        raise ValueError("Mean-variance optimization failed to converge.")
+    indices = [list(tickers).index(t) for t in etf_names if t in tickers]
+    if len(indices) > 0:
+        constraints.append(w[indices] >= etf_target - band)
+        constraints.append(w[indices] <= etf_target + band)
 
-    out = pd.Series(np.array(w.value).ravel(), index=tickers, name="MV_OptimalWeight")
-    return out
+    prob = cp.Problem(objective, constraints)
+
+    if maximize:
+        prob.solve(solver=max_solver)
+    else:
+        prob.solve(solver=min_solver)
+
+    w_val = np.asarray(w.value).ravel()
+    port_ret = float(w_val @ mu)
+    port_var = float(w_val @ sigma @ w_val)
+    port_vol = float(np.sqrt(max(port_var, 0.0)))
+
+    return {
+        "weights": w_val,
+        "return": port_ret,
+        "vol": port_vol,
+        "status": prob.status,
+        "sigma_used": sigma,
+        "etf_indices": indices,
+    }
 
 
-def _max_sharpe_feasible(
-    mu: pd.Series,
-    cov: pd.DataFrame,
-    target_sharpe: float,
-    etf_tickers: list[str] | None = None,
-    etf_min_weight: float = 0.05,
-    etf_max_weight: float = 0.15,
-) -> tuple[bool, pd.Series | None]:
+def max_sharpe_soc_bisection(
+    mu: np.ndarray,
+    sigma: np.ndarray,
+    is_etf: np.ndarray,
+    is_non_etf: np.ndarray | None = None,
+    t_lo: float = 1e-6,
+    t_hi: float = 5.0,
+    tol: float = 1e-6,
+    max_iters: int = 60,
+    solver: str = "ECOS",
+    verbose: bool = False,
+) -> dict[str, object]:
     """
-    Feasibility problem for Sharpe-ratio bisection:
-        mu'w >= t * ||L w||_2
-    s.t. sum(w)=1, w>=0, ETF bounds
+    Max Sharpe ratio via SOC feasibility + bisection.
+    This version matches the original notebook Cell 17 logic exactly.
     """
-    tickers = list(mu.index)
-    n = len(tickers)
-    w = cp.Variable(n)
+    mu = np.asarray(mu, float).ravel()
+    sigma = np.asarray(sigma, float)
+    n = mu.shape[0]
 
-    L = _cov_sqrt_psd(cov.loc[tickers, tickers])
+    # robust Sigma^{1/2}
+    evals, evecs = np.linalg.eigh(sigma)
+    sigma_sqrt = evecs @ np.diag(np.sqrt(np.clip(evals, 0, None))) @ evecs.T
 
-    constraints = [
-        cp.sum(w) == 1,
-        w >= 0,
-        mu.values @ w >= target_sharpe * cp.norm(L @ w, 2),
-    ]
+    def feasible_at_t(t_star: float, return_w: bool = False):
+        w = cp.Variable(n)
+        s = cp.Variable(nonneg=True)
 
-    if etf_tickers is not None:
-        ticker_to_idx = {t: i for i, t in enumerate(tickers)}
-        for etf in etf_tickers:
-            if etf in ticker_to_idx:
-                idx = ticker_to_idx[etf]
-                constraints += [
-                    w[idx] >= etf_min_weight,
-                    w[idx] <= etf_max_weight,
-                ]
+        cons = [cp.sum(w) == 1, w >= 0]
 
-    problem = cp.Problem(cp.Maximize(0), constraints)
-    problem.solve(solver=cp.SCS, verbose=False)
+        if np.any(is_etf):
+            cons += [w[is_etf] >= 0.05, w[is_etf] <= 0.15]
 
-    feasible = w.value is not None and problem.status in {"optimal", "optimal_inaccurate"}
-    if feasible:
-        return True, pd.Series(np.array(w.value).ravel(), index=tickers, name="MaxSharpeWeight")
-    return False, None
+        cons += [cp.norm(sigma_sqrt @ w, 2) <= s]
+        cons += [mu @ w >= t_star * s]
 
+        prob = cp.Problem(cp.Minimize(s), cons)
+        prob.solve(solver=solver, verbose=verbose, warm_start=True)
 
-def solve_max_sharpe_long_only(
-    posterior_mean: pd.Series,
-    cov: pd.DataFrame,
-    etf_tickers: list[str] | None = None,
-    etf_min_weight: float = 0.05,
-    etf_max_weight: float = 0.15,
-    lower: float = 0.0,
-    upper: float = 5.0,
-    tol: float = 1e-4,
-    max_iter: int = 50,
-) -> tuple[pd.Series, float]:
-    """
-    Long-only constrained max-Sharpe via SOC feasibility + bisection.
-    Returns (weights, sharpe_estimate).
-    """
-    mu = _as_series(posterior_mean)
+        feasible = prob.status in ("optimal", "optimal_inaccurate")
 
-    best_w = None
-    lo, hi = lower, upper
-
-    for _ in range(max_iter):
-        mid = 0.5 * (lo + hi)
-        feasible, w_mid = _max_sharpe_feasible(
-            mu=mu,
-            cov=cov,
-            target_sharpe=mid,
-            etf_tickers=etf_tickers,
-            etf_min_weight=etf_min_weight,
-            etf_max_weight=etf_max_weight,
-        )
-        if feasible:
-            lo = mid
-            best_w = w_mid
+        if return_w:
+            w_val = None
+            if feasible:
+                w_val = np.asarray(w.value, float).ravel()
+                w_val[np.abs(w_val) < 1e-10] = 0.0
+            return feasible, w_val
         else:
-            hi = mid
+            return feasible
 
-        if hi - lo < tol:
+    # ensure lower bound feasible
+    ok_low, w_low = feasible_at_t(t_lo, return_w=True)
+    if not ok_low:
+        raise RuntimeError("Lower Sharpe bound t_lo is infeasible. Reduce t_lo.")
+
+    # expand upper bound until infeasible (or cap)
+    while True:
+        ok_hi = feasible_at_t(t_hi)
+        if not ok_hi or t_hi >= 1e3:
             break
+        t_hi *= 2
 
-    if best_w is None:
-        raise ValueError("Max-Sharpe optimization failed to find a feasible solution.")
+    best_t, best_w = t_lo, w_low
+    it = 0
 
-    best_w.name = "MaxSharpeWeight"
-    return best_w, lo
+    while it < max_iters and (t_hi - t_lo) > tol:
+        t_mid = 0.5 * (t_lo + t_hi)
+        feas, w_mid = feasible_at_t(t_mid, return_w=True)
+
+        if feas:
+            best_t, best_w = t_mid, w_mid
+            t_lo = t_mid
+        else:
+            t_hi = t_mid
+
+        it += 1
+
+    ret = float(mu @ best_w)
+    vol = float(np.sqrt(best_w @ sigma @ best_w))
+    sharpe = ret / vol if vol > 0 else 0.0
+
+    return {
+        "weights": best_w,
+        "return": ret,
+        "vol": vol,
+        "sharpe": sharpe,
+        "t_star": best_t,
+        "iters": it,
+    }
