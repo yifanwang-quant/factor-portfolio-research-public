@@ -21,3 +21,5 @@ from .core import (
     compute_unconstrained_bl_weights,
     build_bl_output_table,
 )
+
+from .reporting import build_bl_return_weight_table, style_bl_return_weight_table
