@@ -22,3 +22,6 @@ drills/
 .vscode/
 
 src/factors/rolling_regression1.py
+
+notebooks/src_x_ray.ipynb
+

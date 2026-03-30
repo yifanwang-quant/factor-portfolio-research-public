@@ -8,3 +8,25 @@ from .optimizers import (
     solve_bl_mean_variance,
     max_sharpe_soc_bisection,
 )
+
+from .backtest import (
+    filter_weighted_tickers,
+    build_return_panel,
+    build_fixed_weight_schedule,
+    expand_daily_weights,
+    portfolio_returns_from_weights,
+    build_backtest_inputs,
+)
+
+from .diagnostics import (
+    prepare_portfolio_factor_data,
+    rolling_ols,
+    compute_joint_factor_regression,
+    compute_univariate_factor_regressions,
+    sample_to_quarter_end,
+    sample_univariate_results_to_quarter_end,
+    plot_alpha,
+    plot_betas,
+    build_portfolio_factor_figures,
+    run_portfolio_factor_diagnostics,
+)
