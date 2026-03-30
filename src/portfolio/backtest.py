@@ -1,249 +1,160 @@
 from __future__ import annotations
 
+from dateutil.relativedelta import relativedelta
 import numpy as np
 import pandas as pd
 
 
-def shift_weights_for_execution(
-    weights: pd.DataFrame,
-    periods: int = 1,
+def filter_weighted_tickers(
+    df_bl_rtn_wgt: pd.DataFrame,
+    weight_col: str = "Optimal Weight(W_Opt)",
+    min_weight: float = 0.005,
 ) -> pd.DataFrame:
     """
-    Shift portfolio weights forward by `periods` to avoid lookahead bias.
-
-    Example:
-    - weights decided at t
-    - returns realized over t+1
-    => use weights.shift(1)
-
-    Parameters
-    ----------
-    weights : pd.DataFrame
-        Portfolio weights indexed by date, columns are tickers.
-    periods : int
-        Number of periods to shift forward.
-
-    Returns
-    -------
-    pd.DataFrame
-        Shifted weights dataframe.
+    Keep only securities whose optimized weight is at least min_weight.
+    Assumes the ticker is the dataframe index, matching the notebook.
     """
-    return weights.shift(periods)
+    return df_bl_rtn_wgt[df_bl_rtn_wgt[weight_col] >= min_weight].copy()
 
 
-def align_weights_to_returns(
-    weights: pd.DataFrame,
-    returns: pd.DataFrame,
-    shift: int = 1,
-    ffill: bool = True,
+def build_return_panel(
+    df_init_univ_daily_10y: pd.DataFrame,
+    tickers,
+    lookback_years: int = 5,
+    ticker_col: str = "Ticker",
+    date_col: str = "Date",
+    return_col: str = "Excess_return",
 ) -> pd.DataFrame:
     """
-    Align weights to the return index and optionally shift to avoid lookahead.
-
-    Typical workflow:
-    - rebalance weights exist only on rebalance dates
-    - reindex to the full return date index
-    - forward-fill until next rebalance
-    - shift by one period for implementation realism
-
-    Parameters
-    ----------
-    weights : pd.DataFrame
-        Portfolio weights indexed by date, columns are tickers.
-    returns : pd.DataFrame
-        Asset returns indexed by date, columns are tickers.
-    shift : int
-        Number of periods to shift weights after alignment.
-    ffill : bool
-        Whether to forward-fill between rebalance dates.
-
-    Returns
-    -------
-    pd.DataFrame
-        Weights aligned to the return panel.
+    Build a wide daily excess-return panel for selected tickers over the
+    trailing lookback window.
     """
-    aligned = weights.reindex(returns.index)
-
-    if ffill:
-        aligned = aligned.ffill()
-
-    if shift != 0:
-        aligned = aligned.shift(shift)
-
-    aligned = aligned.reindex(columns=returns.columns)
-
-    return aligned
-
-
-def compute_portfolio_returns(
-    weights: pd.DataFrame,
-    returns: pd.DataFrame,
-    shift: int = 1,
-    ffill: bool = True,
-    fill_missing_weights: float = 0.0,
-    fill_missing_returns: float = 0.0,
-    name: str = "PortfolioReturn",
-) -> pd.Series:
-    """
-    Compute portfolio return series from weights and asset returns.
-
-    Parameters
-    ----------
-    weights : pd.DataFrame
-        Portfolio weights indexed by date, columns are tickers.
-    returns : pd.DataFrame
-        Asset returns indexed by date, columns are tickers.
-    shift : int
-        Number of periods to shift weights to avoid lookahead.
-    ffill : bool
-        Whether to forward-fill weights between rebalance dates.
-    fill_missing_weights : float
-        Value used to fill missing weights after alignment/shift.
-    fill_missing_returns : float
-        Value used to fill missing asset returns.
-    name : str
-        Name of output return series.
-
-    Returns
-    -------
-    pd.Series
-        Portfolio return series indexed by date.
-    """
-    w_aligned = align_weights_to_returns(
-        weights=weights,
-        returns=returns,
-        shift=shift,
-        ffill=ffill,
+    df_candidate_daily_returns = (
+        df_init_univ_daily_10y[
+            df_init_univ_daily_10y[ticker_col].isin(tickers)
+        ]
+        .loc[:, [ticker_col, date_col, return_col]]
+        .copy()
     )
 
-    w_aligned = w_aligned.fillna(fill_missing_weights)
-    r_aligned = returns.reindex(columns=w_aligned.columns).fillna(fill_missing_returns)
+    df_candidate_daily_returns[date_col] = pd.to_datetime(
+        df_candidate_daily_returns[date_col]
+    )
+    df_candidate_daily_returns = df_candidate_daily_returns.sort_values(
+        [date_col, ticker_col]
+    )
 
-    port_ret = (w_aligned * r_aligned).sum(axis=1)
-    port_ret.name = name
+    last_date = df_candidate_daily_returns[date_col].max()
+    start_date = last_date - relativedelta(years=lookback_years) + relativedelta(days=1)
 
+    mask = df_candidate_daily_returns[date_col].between(start_date, last_date)
+    df_hist = df_candidate_daily_returns.loc[mask].copy()
+
+    ret_wide = (
+        df_hist.pivot(index=date_col, columns=ticker_col, values=return_col)
+        .sort_index()
+    )
+
+    ret_wide = ret_wide.dropna(axis=1, how="all").fillna(0.0)
+
+    return ret_wide
+
+
+def build_fixed_weight_schedule(
+    df_bl_rtn_wgt: pd.DataFrame,
+    ret_wide: pd.DataFrame,
+    weight_col: str = "Optimal Weight(W_Opt)",
+) -> pd.DataFrame:
+    """
+    Create a fixed-weight schedule starting on the first return date and then
+    forward-filled across the whole return panel index.
+    """
+    w_fixed = (
+        df_bl_rtn_wgt[weight_col]
+        .reindex(ret_wide.columns)
+        .fillna(0.0)
+    )
+
+    w_reb = pd.DataFrame([w_fixed], index=[ret_wide.index[0]])
+    w_reb = w_reb.reindex(ret_wide.index, method="ffill")
+
+    return w_reb
+
+
+def expand_daily_weights(
+    w_reb: pd.DataFrame,
+    ret_wide: pd.DataFrame,
+) -> pd.DataFrame:
+    """
+    Forward-fill weights from each rebalance date to the next date in ret_wide.
+    Keeps fixed weights as-is (no daily rebalancing).
+    """
+    w_reb = w_reb.reindex(columns=ret_wide.columns).fillna(0.0)
+    w_daily = w_reb.reindex(ret_wide.index.union(w_reb.index)).sort_index().ffill()
+    w_daily = w_daily.reindex(ret_wide.index).fillna(0.0)
+
+    return w_daily
+
+
+def portfolio_returns_from_weights(
+    ret_wide: pd.DataFrame,
+    w_reb: pd.DataFrame,
+) -> pd.Series:
+    """
+    Compute portfolio excess return series from return panel and rebalance weights.
+    Missing returns are treated as zero contribution.
+    """
+    w_daily = expand_daily_weights(w_reb=w_reb, ret_wide=ret_wide)
+
+    r = ret_wide.fillna(0.0)
+
+    port_ret = pd.Series(
+        np.einsum("ij,ij->i", r.values, w_daily.values),
+        index=r.index,
+        name="PortExcess",
+    )
     return port_ret
 
 
-def compute_cumulative_returns(
-    returns: pd.Series,
-    initial_value: float = 1.0,
-    name: str = "CumulativeReturn",
-) -> pd.Series:
+def build_backtest_inputs(
+    df_bl_rtn_wgt: pd.DataFrame,
+    df_init_univ_daily_10y: pd.DataFrame,
+    weight_col: str = "Optimal Weight(W_Opt)",
+    min_weight: float = 0.005,
+    lookback_years: int = 5,
+):
     """
-    Convert simple return series into cumulative wealth index.
-
-    Parameters
-    ----------
-    returns : pd.Series
-        Periodic simple returns.
-    initial_value : float
-        Starting portfolio value.
-    name : str
-        Name of output cumulative series.
+    Full helper for notebook cell 20.
 
     Returns
     -------
-    pd.Series
-        Cumulative wealth series.
+    tuple
+        (df_BL_wgt, ret_wide, w_reb, port_excess)
     """
-    cumulative = initial_value * (1.0 + returns.fillna(0.0)).cumprod()
-    cumulative.name = name
-    return cumulative
-
-
-def compute_turnover(
-    weights: pd.DataFrame,
-    shift: int = 0,
-    ffill: bool = False,
-    returns_index: pd.Index | None = None,
-    name: str = "Turnover",
-) -> pd.Series:
-    """
-    Compute one-way turnover as the sum of absolute weight changes.
-
-    Formula:
-        turnover_t = sum_i |w_{t,i} - w_{t-1,i}|
-
-    Parameters
-    ----------
-    weights : pd.DataFrame
-        Portfolio weights indexed by date, columns are tickers.
-    shift : int
-        Optional shift to apply before turnover calculation.
-    ffill : bool
-        Whether to forward-fill after reindexing to returns_index.
-    returns_index : pd.Index | None
-        Optional target index to align weights to before turnover calculation.
-    name : str
-        Name of output turnover series.
-
-    Returns
-    -------
-    pd.Series
-        Turnover series indexed by date.
-    """
-    w = weights.copy()
-
-    if returns_index is not None:
-        w = w.reindex(returns_index)
-        if ffill:
-            w = w.ffill()
-
-    if shift != 0:
-        w = w.shift(shift)
-
-    turnover = w.fillna(0.0).diff().abs().sum(axis=1)
-    turnover.name = name
-
-    return turnover
-
-
-def summarize_backtest(
-    returns: pd.Series,
-    periods_per_year: int = 252,
-) -> pd.Series:
-    """
-    Summarize portfolio backtest return series.
-
-    Parameters
-    ----------
-    returns : pd.Series
-        Portfolio periodic return series.
-    periods_per_year : int
-        Annualization factor, e.g. 252 for daily, 12 for monthly.
-
-    Returns
-    -------
-    pd.Series
-        Summary metrics.
-    """
-    r = returns.dropna()
-
-    if r.empty:
-        return pd.Series(
-            {
-                "Total Return": np.nan,
-                "Annualized Return": np.nan,
-                "Annualized Volatility": np.nan,
-                "Sharpe": np.nan,
-            }
-        )
-
-    total_return = (1.0 + r).prod() - 1.0
-    ann_return = (1.0 + total_return) ** (periods_per_year / len(r)) - 1.0
-    ann_vol = r.std(ddof=1) * np.sqrt(periods_per_year)
-
-    if ann_vol == 0 or pd.isna(ann_vol):
-        sharpe = np.nan
-    else:
-        sharpe = ann_return / ann_vol
-
-    return pd.Series(
-        {
-            "Total Return": total_return,
-            "Annualized Return": ann_return,
-            "Annualized Volatility": ann_vol,
-            "Sharpe": sharpe,
-        }
+    df_bl_wgt = filter_weighted_tickers(
+        df_bl_rtn_wgt=df_bl_rtn_wgt,
+        weight_col=weight_col,
+        min_weight=min_weight,
     )
+
+    ret_wide = build_return_panel(
+        df_init_univ_daily_10y=df_init_univ_daily_10y,
+        tickers=df_bl_wgt.index,
+        lookback_years=lookback_years,
+        ticker_col="Ticker",
+        date_col="Date",
+        return_col="Excess_return",
+    )
+
+    w_reb = build_fixed_weight_schedule(
+        df_bl_rtn_wgt=df_bl_rtn_wgt,
+        ret_wide=ret_wide,
+        weight_col=weight_col,
+    )
+
+    port_excess = portfolio_returns_from_weights(
+        ret_wide=ret_wide,
+        w_reb=w_reb,
+    )
+
+    return df_bl_wgt, ret_wide, w_reb, port_excess
