@@ -82,15 +82,32 @@ def max_sharpe_soc_bisection(
 ) -> dict[str, object]:
     """
     Max Sharpe ratio via SOC feasibility + bisection.
-    This version matches the original notebook Cell 17 logic exactly.
+    This version preserves the original notebook logic while making the
+    solve path a bit more robust numerically, and suppresses solver
+    accuracy warnings locally around prob.solve(...).
     """
-    mu = np.asarray(mu, float).ravel()
-    sigma = np.asarray(sigma, float)
+    import warnings
+
+    mu = np.asarray(mu, dtype=np.float64).ravel()
+    sigma = np.asarray(sigma, dtype=np.float64)
+
+    if sigma.ndim != 2 or sigma.shape[0] != sigma.shape[1]:
+        raise ValueError(f"sigma must be a square matrix, got shape {sigma.shape}")
+    if mu.shape[0] != sigma.shape[0]:
+        raise ValueError(
+            f"mu length {mu.shape[0]} does not match sigma dimension {sigma.shape[0]}"
+        )
+
     n = mu.shape[0]
 
-    # robust Sigma^{1/2}
+    # Symmetrize covariance for numerical stability
+    sigma = 0.5 * (sigma + sigma.T)
+
+    # Robust Sigma^{1/2}
     evals, evecs = np.linalg.eigh(sigma)
     sigma_sqrt = evecs @ np.diag(np.sqrt(np.clip(evals, 0, None))) @ evecs.T
+
+    is_etf = np.asarray(is_etf, dtype=bool).reshape(n,)
 
     def feasible_at_t(t_star: float, return_w: bool = False):
         w = cp.Variable(n)
@@ -105,25 +122,38 @@ def max_sharpe_soc_bisection(
         cons += [mu @ w >= t_star * s]
 
         prob = cp.Problem(cp.Minimize(s), cons)
-        prob.solve(solver=solver, verbose=verbose, warm_start=True)
+
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", UserWarning)
+                prob.solve(solver=solver, verbose=verbose, warm_start=True)
+        except Exception:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", UserWarning)
+                prob.solve(solver="SCS", verbose=verbose, warm_start=True)
+
+        if prob.status not in ("optimal", "optimal_inaccurate"):
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", UserWarning)
+                prob.solve(solver="SCS", verbose=verbose, warm_start=True)
 
         feasible = prob.status in ("optimal", "optimal_inaccurate")
 
         if return_w:
             w_val = None
-            if feasible:
-                w_val = np.asarray(w.value, float).ravel()
+            if feasible and w.value is not None:
+                w_val = np.asarray(w.value, dtype=np.float64).ravel()
                 w_val[np.abs(w_val) < 1e-10] = 0.0
             return feasible, w_val
         else:
             return feasible
 
-    # ensure lower bound feasible
+    # Ensure lower bound feasible
     ok_low, w_low = feasible_at_t(t_lo, return_w=True)
-    if not ok_low:
+    if not ok_low or w_low is None:
         raise RuntimeError("Lower Sharpe bound t_lo is infeasible. Reduce t_lo.")
 
-    # expand upper bound until infeasible (or cap)
+    # Expand upper bound until infeasible (or cap)
     while True:
         ok_hi = feasible_at_t(t_hi)
         if not ok_hi or t_hi >= 1e3:
@@ -137,7 +167,7 @@ def max_sharpe_soc_bisection(
         t_mid = 0.5 * (t_lo + t_hi)
         feas, w_mid = feasible_at_t(t_mid, return_w=True)
 
-        if feas:
+        if feas and w_mid is not None:
             best_t, best_w = t_mid, w_mid
             t_lo = t_mid
         else:
@@ -146,7 +176,7 @@ def max_sharpe_soc_bisection(
         it += 1
 
     ret = float(mu @ best_w)
-    vol = float(np.sqrt(best_w @ sigma @ best_w))
+    vol = float(np.sqrt(max(best_w @ sigma @ best_w, 0.0)))
     sharpe = ret / vol if vol > 0 else 0.0
 
     return {
