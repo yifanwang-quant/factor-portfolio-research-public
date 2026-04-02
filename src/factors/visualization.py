@@ -1,19 +1,164 @@
+from __future__ import annotations
+
 import pandas as pd
 import plotly.graph_objects as go
 import ipywidgets as widgets
-from IPython.display import display, clear_output
-from ipywidgets import interact
+from IPython.display import display
+
 
 BETA_COLS = ["Beta_Market", "Beta_Value", "Beta_Momentum", "Beta_Quality"]
 BETA_NAMES = ["β_Market", "β_Value", "β_Momentum", "β_Quality"]
+
+
+def plot_metric(df: pd.DataFrame, title: str, label_suffix: str) -> go.Figure:
+    """
+    Plot rolling factor metric dataframe.
+    """
+    fig = go.Figure()
+
+    for col in df.columns:
+        fig.add_trace(
+            go.Scatter(
+                x=df.index,
+                y=df[col],
+                name=f"{col} {label_suffix}",
+                hovertemplate=(
+                    f"<b>Date</b>: %{{x|%d/%m/%Y}}<br>"
+                    f"{col} {label_suffix}: %{{y:.4f}}<extra></extra>"
+                ),
+            )
+        )
+
+    fig.add_shape(
+        type="rect",
+        xref="paper",
+        yref="paper",
+        x0=0,
+        y0=0,
+        x1=1,
+        y1=1,
+        line=dict(color="black", width=1),
+    )
+
+    fig.update_layout(
+        height=400,
+        title=title,
+        template="plotly_white",
+        hovermode="x unified",
+        margin=dict(l=80, r=80, t=80, b=80),
+    )
+
+    fig.update_xaxes(showline=True, showgrid=True, tickformat="%b %Y")
+    fig.update_xaxes(rangemode="normal")
+    fig.update_yaxes(rangemode="tozero")
+    fig.update_xaxes(
+        range=[
+            df.index.min() - pd.Timedelta(days=50),
+            df.index.max() + pd.Timedelta(days=50),
+        ]
+    )
+
+    return fig
+
+
+def style_like_example(fig: go.Figure, title_text: str) -> go.Figure:
+    """
+    Shared Plotly styling helper for alpha/beta charts.
+    """
+    fig.update_layout(
+        template="simple_white",
+        title=dict(
+            text=title_text,
+            x=0.0,
+            xanchor="left",
+            font=dict(size=22, family="Arial"),
+        ),
+        xaxis=dict(
+            title="Date",
+            showgrid=True,
+            gridcolor="rgba(0,0,0,0.10)",
+        ),
+        yaxis=dict(
+            showgrid=True,
+            gridcolor="rgba(0,0,0,0.10)",
+        ),
+        hovermode="x unified",
+        legend=dict(
+            title=None,
+            orientation="v",
+            x=1.02,
+            xanchor="left",
+            y=1.0,
+            yanchor="top",
+            bgcolor="rgba(255,255,255,0.8)",
+            bordercolor="rgba(0,0,0,0.15)",
+            borderwidth=1,
+        ),
+        margin=dict(l=80, r=220, t=60, b=60),
+    )
+    return fig
+
+
+def build_alpha_beta_figures(
+    alphas_plot: pd.DataFrame,
+    betas_plot: pd.DataFrame,
+    window: int = 252,
+    annualize_alpha: bool = True,
+    market_col: str = "Market",
+) -> tuple[go.Figure, go.Figure]:
+    """
+    Build factor alpha and beta figures for factor portfolios.
+    """
+    line_kwargs = dict(mode="lines", line=dict(width=2.5))
+
+    fig_alpha = go.Figure()
+    for c in alphas_plot.columns:
+        fig_alpha.add_trace(
+            go.Scatter(
+                x=alphas_plot.index,
+                y=alphas_plot[c],
+                name=f"{c} Alpha",
+                hovertemplate="%{x|%Y-%m-%d}<br>Alpha: %{y:.3%}<extra></extra>",
+                **line_kwargs,
+            )
+        )
+
+    y_label_alpha = "Annualized Alpha" if annualize_alpha else "Daily Alpha"
+    style_like_example(fig_alpha, f"Rolling {window // 252}Y {y_label_alpha}")
+    fig_alpha.update_yaxes(title=y_label_alpha)
+
+    fig_beta = go.Figure()
+    for c in betas_plot.columns:
+        fig_beta.add_trace(
+            go.Scatter(
+                x=betas_plot.index,
+                y=betas_plot[c],
+                name=f"{c} Beta",
+                hovertemplate="%{x|%Y-%m-%d}<br>Beta: %{y:.3f}<extra></extra>",
+                **line_kwargs,
+            )
+        )
+
+    style_like_example(fig_beta, f"Rolling {window // 252}Y Beta to {market_col}")
+    fig_beta.update_yaxes(title="Beta")
+
+    return fig_alpha, fig_beta
 
 
 def get_regression_tickers(
     rolling_results_daily_all: pd.DataFrame,
     rolling_results_quarterly_all: pd.DataFrame,
 ) -> list[str]:
-    daily_tickers = set(rolling_results_daily_all["Ticker"]) if not rolling_results_daily_all.empty else set()
-    quarterly_tickers = set(rolling_results_quarterly_all["Ticker"]) if not rolling_results_quarterly_all.empty else set()
+    daily_tickers = (
+        set(rolling_results_daily_all["Ticker"])
+        if not rolling_results_daily_all.empty
+        else set()
+    )
+    quarterly_tickers = (
+        set(rolling_results_quarterly_all["Ticker"])
+        if not rolling_results_quarterly_all.empty
+        else set()
+    )
     return sorted(daily_tickers.union(quarterly_tickers))
 
 
@@ -199,15 +344,20 @@ def show_combined_regression_dashboard(
     render()
 
 
-
-
-
 def get_single_factor_tickers(
     rolling_results_daily_single: pd.DataFrame,
     rolling_results_qtry_single: pd.DataFrame,
 ) -> list[str]:
-    daily_tickers = set(rolling_results_daily_single["Ticker"]) if not rolling_results_daily_single.empty else set()
-    qtry_tickers = set(rolling_results_qtry_single["Ticker"]) if not rolling_results_qtry_single.empty else set()
+    daily_tickers = (
+        set(rolling_results_daily_single["Ticker"])
+        if not rolling_results_daily_single.empty
+        else set()
+    )
+    qtry_tickers = (
+        set(rolling_results_qtry_single["Ticker"])
+        if not rolling_results_qtry_single.empty
+        else set()
+    )
     return sorted(daily_tickers.union(qtry_tickers))
 
 
