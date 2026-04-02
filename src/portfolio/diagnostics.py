@@ -4,7 +4,12 @@ from typing import Dict, Iterable
 
 import pandas as pd
 import plotly.graph_objects as go
-import statsmodels.api as sm
+
+from src.analytics.regression import rolling_ols
+from src.analytics.sampling import (
+    sample_to_quarter_end,
+    sample_univariate_results_to_quarter_end,
+)
 
 
 def prepare_portfolio_factor_data(
@@ -46,44 +51,6 @@ def prepare_portfolio_factor_data(
     data = pd.concat([port_excess, factors[factor_cols]], axis=1).dropna()
 
     return data
-
-
-def rolling_ols(
-    y: pd.Series,
-    X: pd.DataFrame,
-    window: int,
-    add_const: bool = True,
-) -> pd.DataFrame:
-    """
-    Rolling OLS over a fixed window.
-    """
-    y = y.astype(float)
-    X = X.astype(float)
-
-    out = []
-    idx = []
-
-    for end in range(window, len(y) + 1):
-        y_win = y.iloc[end - window:end]
-        X_win = X.iloc[end - window:end]
-        X_reg = sm.add_constant(X_win, has_constant="add") if add_const else X_win
-        res = sm.OLS(y_win.values, X_reg.values).fit()
-
-        row = {}
-        if add_const:
-            row["Alpha"] = res.params[0]
-            betas = res.params[1:]
-            row.update({f"Beta_{c}": b for c, b in zip(X_win.columns, betas)})
-        else:
-            row.update({f"Beta_{c}": b for c, b in zip(X_win.columns, res.params)})
-
-        row["R2"] = res.rsquared
-        row["Resid_STD"] = res.resid.std(ddof=X_reg.shape[1])
-
-        out.append(row)
-        idx.append(y_win.index[-1])
-
-    return pd.DataFrame(out, index=idx)
 
 
 def compute_joint_factor_regression(
@@ -129,27 +96,6 @@ def compute_univariate_factor_regressions(
         uni[fc] = dfu.rename(columns={"Alpha": f"Alpha_{fc}", f"Beta_{fc}": f"Beta_{fc}"})
 
     return uni
-
-
-def sample_to_quarter_end(df: pd.DataFrame) -> pd.DataFrame:
-    """
-    Use the last available rolling estimate in each calendar quarter.
-    """
-    if df.empty:
-        return df.copy()
-
-    out = df.copy()
-    out.index = pd.to_datetime(out.index)
-    return out.resample("QE").last()
-
-
-def sample_univariate_results_to_quarter_end(
-    uni_results: Dict[str, pd.DataFrame],
-) -> Dict[str, pd.DataFrame]:
-    """
-    Apply quarter-end sampling to each dataframe in the univariate results dict.
-    """
-    return {fc: sample_to_quarter_end(dfu) for fc, dfu in uni_results.items()}
 
 
 def plot_alpha(

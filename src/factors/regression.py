@@ -4,50 +4,11 @@ import pandas as pd
 import statsmodels.api as sm
 from sklearn.linear_model import LinearRegression
 
+from src.analytics.sampling import sample_to_quarterly
 from src.utils.checks import require_columns
 
 
 DEFAULT_FACTORS = ["Market", "Value", "Momentum", "Quality"]
-
-
-def _sample_to_rebalance(
-    group: pd.DataFrame,
-    rebalance_dates: pd.DatetimeIndex,
-) -> pd.DataFrame:
-    sampled = []
-    for d in rebalance_dates:
-        eligible = group[group["Date"] <= d]
-        if not eligible.empty:
-            sampled.append(eligible.iloc[-1])
-    return pd.DataFrame(sampled)
-
-
-def sample_to_quarterly(df: pd.DataFrame) -> pd.DataFrame:
-    """
-    Sample each ticker to the last available row on or before each quarter end.
-    """
-    require_columns(df, ["Ticker", "Date"], context="sample_to_quarterly input")
-
-    out = df.copy()
-    out["Date"] = pd.to_datetime(out["Date"])
-
-    rebalance_dates = pd.date_range(
-        start=out["Date"].min(),
-        end=out["Date"].max(),
-        freq="QE",
-    )
-
-    sampled = []
-    for ticker, grp in out.groupby("Ticker", sort=False):
-        grp = grp.sort_values("Date")
-        sampled_grp = _sample_to_rebalance(grp, rebalance_dates)
-        if not sampled_grp.empty:
-            sampled.append(sampled_grp)
-
-    if not sampled:
-        return pd.DataFrame(columns=out.columns)
-
-    return pd.concat(sampled, ignore_index=True)
 
 
 def prepare_equity_factor_data(
