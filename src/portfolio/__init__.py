@@ -33,6 +33,16 @@ from .visualization import (
     build_portfolio_factor_figures,
 )
 
+from .reporting import (
+    build_holdings_summary,
+    build_weight_drift_table,
+    compute_backtest_summary_stats,
+    build_backtest_summary_table,
+    build_cumulative_return_table,
+    build_portfolio_reporting_pack,
+    style_percent_table,
+)
+
 __all__ = [
     "ensure_psd",
     "get_etf_indices",
@@ -52,4 +62,11 @@ __all__ = [
     "plot_alpha",
     "plot_betas",
     "build_portfolio_factor_figures",
+    "build_holdings_summary",
+    "build_weight_drift_table",
+    "compute_backtest_summary_stats",
+    "build_backtest_summary_table",
+    "build_cumulative_return_table",
+    "build_portfolio_reporting_pack",
+    "style_percent_table",
 ]
