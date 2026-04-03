@@ -343,9 +343,9 @@ def build_bl_lambda_composition_charts(
     vol_lines = [float(vol_per_lambda[idx1]), float(vol_per_lambda[idx5])]
     add_vertical_guides(fig_bl_comp, vol_lines, labels=["λ≈1", "λ≈5"])
 
+    # Keep x-axis tight to the actual plotted data so there are no blank side margins
     xv_min, xv_max = float(vol_bl.min()), float(vol_bl.max())
-    pad = 0.02 * (xv_max - xv_min) if xv_max > xv_min else 0.01
-    fig_bl_comp.update_xaxes(range=[xv_min - pad, xv_max + pad])
+    fig_bl_comp.update_xaxes(range=[xv_min, xv_max])
 
     fig_bl_comp_lambda = go.Figure()
     add_composition_chart(
