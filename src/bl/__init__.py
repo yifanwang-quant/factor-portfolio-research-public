@@ -20,6 +20,8 @@ from .core import (
     compute_bl_posterior,
     compute_unconstrained_bl_weights,
     build_bl_output_table,
+    frontier_from_lambda_cvxpy,
+    vol_from_weights,
 )
 
 from .reporting import (
@@ -30,11 +32,9 @@ from .reporting import (
 from .visualization import (
     DEFAULT_KEY_COLORS,
     build_color_map,
-    frontier_from_lambda_cvxpy,
     color_square,
     make_sorted_tooltips_generic,
     add_composition_chart,
     add_vertical_guides,
-    vol_from_weights,
     build_bl_lambda_composition_charts,
 )

@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import colorsys
 
-import cvxpy as cp
 import numpy as np
 import plotly.graph_objects as go
 from plotly.express.colors import qualitative as q
+
+from src.bl.core import frontier_from_lambda_cvxpy, vol_from_weights
 
 
 DEFAULT_KEY_COLORS = {
@@ -66,76 +67,6 @@ def build_color_map(
         used.add(c)
 
     return cmap
-
-
-def frontier_from_lambda_cvxpy(
-    mu,
-    sigma,
-    lambdas,
-    etf_mask,
-    solver: str = "ECOS",
-    verbose: bool = False,
-):
-    """
-    Solve MV optimization repeatedly across a lambda grid.
-
-    Constraints:
-    - sum weights = 1
-    - no shorting
-    - ETF weights between 5% and 15%
-    """
-    mu = np.asarray(mu, dtype=float).ravel()
-    sigma = np.asarray(sigma, dtype=float)
-
-    n = mu.shape[0]
-    if sigma.shape != (n, n):
-        raise ValueError(f"Sigma must be {(n, n)}, got {sigma.shape}")
-
-    sigma = 0.5 * (sigma + sigma.T)
-    etf_mask = np.asarray(etf_mask, dtype=bool).reshape(n,)
-
-    w = cp.Variable(n)
-    cons = [
-        cp.sum(w) == 1,
-        w >= 0,
-        w[etf_mask] >= 0.05,
-        w[etf_mask] <= 0.15,
-    ]
-
-    vols_seq, rets_seq, wts_seq = [], [], []
-    w.value = np.full(n, 1.0 / n)
-
-    for lam in lambdas:
-        obj = cp.Maximize(mu @ w - 0.5 * lam * cp.quad_form(w, sigma))
-        prob = cp.Problem(obj, cons)
-
-        try:
-            prob.solve(solver=solver, verbose=verbose, warm_start=True)
-            if w.value is None:
-                alt = "OSQP" if solver != "OSQP" else "ECOS"
-                prob.solve(solver=alt, verbose=verbose, warm_start=True)
-        except Exception:
-            prob.solve(solver="SCS", verbose=verbose, warm_start=True)
-
-        if w.value is None:
-            raise RuntimeError(f"CVXPY failed at λ={lam}")
-
-        w_opt = np.array(w.value, dtype=float).ravel()
-        rets_seq.append(float(w_opt @ mu))
-        vols_seq.append(float(np.sqrt(max(w_opt @ sigma @ w_opt, 0.0))))
-        wts_seq.append(w_opt)
-        w.value = w_opt
-
-    vols_seq = np.asarray(vols_seq)
-    rets_seq = np.asarray(rets_seq)
-    w_seq = np.vstack(wts_seq)
-
-    order = np.argsort(vols_seq)
-    vols_sorted = vols_seq[order]
-    rets_sorted = rets_seq[order]
-    wts_sorted = [wts_seq[i] for i in order]
-
-    return vols_sorted, rets_sorted, wts_sorted, np.asarray(lambdas), w_seq
 
 
 def color_square(hex_color: str) -> str:
@@ -266,12 +197,6 @@ def add_vertical_guides(fig, x_positions, labels=None):
             )
 
 
-def vol_from_weights(w_matrix, sigma):
-    sigma = np.asarray(sigma, dtype=float)
-    w_matrix = np.asarray(w_matrix, dtype=float)
-    return np.sqrt(np.maximum(np.einsum("ki,ij,kj->k", w_matrix, sigma, w_matrix), 0.0))
-
-
 def build_bl_lambda_composition_charts(
     tickers_alphabet,
     etf_names,
@@ -343,7 +268,6 @@ def build_bl_lambda_composition_charts(
     vol_lines = [float(vol_per_lambda[idx1]), float(vol_per_lambda[idx5])]
     add_vertical_guides(fig_bl_comp, vol_lines, labels=["λ≈1", "λ≈5"])
 
-    # Keep x-axis tight to the actual plotted data so there are no blank side margins
     xv_min, xv_max = float(vol_bl.min()), float(vol_bl.max())
     fig_bl_comp.update_xaxes(range=[xv_min, xv_max])
 
