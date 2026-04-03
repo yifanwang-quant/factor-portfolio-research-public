@@ -1,3 +1,5 @@
+# src/portfolio/__init__.py
+
 from .constraints import (
     ensure_psd,
     get_etf_indices,
@@ -22,10 +24,13 @@ from .diagnostics import (
     prepare_portfolio_factor_data,
     compute_joint_factor_regression,
     compute_univariate_factor_regressions,
+    run_portfolio_factor_diagnostics,
+)
+
+from .visualization import (
     plot_alpha,
     plot_betas,
     build_portfolio_factor_figures,
-    run_portfolio_factor_diagnostics,
 )
 
 __all__ = [
@@ -43,8 +48,8 @@ __all__ = [
     "prepare_portfolio_factor_data",
     "compute_joint_factor_regression",
     "compute_univariate_factor_regressions",
+    "run_portfolio_factor_diagnostics",
     "plot_alpha",
     "plot_betas",
     "build_portfolio_factor_figures",
-    "run_portfolio_factor_diagnostics",
 ]
