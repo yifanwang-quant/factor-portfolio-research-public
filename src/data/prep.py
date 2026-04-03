@@ -20,16 +20,20 @@ import pandas as pd
 def ensure_ticker_column(df: pd.DataFrame) -> pd.DataFrame:
     """Ensure 'Ticker' exists as a column; reset index if index name is 'Ticker'."""
     if "Ticker" in df.columns:
-        return df
+        return df.copy()
     if df.index.name == "Ticker":
         return df.reset_index()
     raise KeyError("Expected 'Ticker' either as a column or as index named 'Ticker'.")
 
 
-def ensure_datetime_col(df: pd.DataFrame, col: str = "Date", normalize: bool = False) -> pd.DataFrame:
+def ensure_datetime_col(
+    df: pd.DataFrame,
+    col: str = "Date",
+    normalize: bool = False,
+) -> pd.DataFrame:
     """
     Ensure a column is pandas datetime64[ns] (Timestamp).
-    If normalize=True, sets time to 00:00:00 (critical for stable merges).
+    If normalize=True, sets time to 00:00:00 for stable merges.
     """
     if col not in df.columns:
         raise KeyError(f"Expected column '{col}'.")
@@ -41,10 +45,10 @@ def ensure_datetime_col(df: pd.DataFrame, col: str = "Date", normalize: bool = F
 
 
 def sort_by_ticker_date(df: pd.DataFrame) -> pd.DataFrame:
-    """Sort by Ticker then Date (Date coerced to Timestamp)."""
+    """Sort by Ticker then Date, with Date normalized to midnight."""
     out = ensure_ticker_column(df)
     out = ensure_datetime_col(out, "Date", normalize=True)
-    return out.sort_values(["Ticker", "Date"])
+    return out.sort_values(["Ticker", "Date"]).reset_index(drop=True)
 
 
 def compute_return(df: pd.DataFrame, price_col: str = "Close") -> pd.DataFrame:
@@ -71,6 +75,7 @@ def standardize_rf_monthly(df_rf_monthly: pd.DataFrame) -> pd.DataFrame:
       - df_rf_monthly already containing a YearMonth column.
     """
     rf = df_rf_monthly.copy()
+
     if "RF" not in rf.columns:
         raise KeyError("Expected column 'RF' in df_rf_monthly.")
 
@@ -79,7 +84,8 @@ def standardize_rf_monthly(df_rf_monthly: pd.DataFrame) -> pd.DataFrame:
         rf = rf.rename(columns={rf.columns[0]: "YearMonth"})
 
     rf["YearMonth"] = rf["YearMonth"].astype(str)
-    return rf[["YearMonth", "RF"]]
+
+    return rf[["YearMonth", "RF"]].copy()
 
 
 def standardize_rf_daily(df_rf_daily: pd.DataFrame) -> pd.DataFrame:
@@ -90,11 +96,19 @@ def standardize_rf_daily(df_rf_daily: pd.DataFrame) -> pd.DataFrame:
     This handles cases where df_rf_daily['Date'] is datetime.date objects.
     """
     rf = df_rf_daily.copy()
+
+    if "Date" not in rf.columns:
+        rf = rf.reset_index()
+        if "Date" not in rf.columns:
+            rf = rf.rename(columns={rf.columns[0]: "Date"})
+
     if not {"Date", "RF"}.issubset(rf.columns):
         raise KeyError("Expected df_rf_daily to have columns: 'Date' and 'RF'.")
 
     rf["Date"] = pd.to_datetime(rf["Date"], errors="coerce").dt.normalize()
-    return rf[["Date", "RF"]]
+    rf["RF"] = pd.to_numeric(rf["RF"], errors="coerce")
+
+    return rf[["Date", "RF"]].copy()
 
 
 # -------------------------
@@ -119,7 +133,7 @@ def prepare_universe_monthly_10y(
     df = sort_by_ticker_date(df_univ_monthly)
 
     df = compute_return(df, "Close")
-    df = df.dropna(subset=["Return"])  # only first obs per ticker
+    df = df.dropna(subset=["Return"]).copy()
 
     df = add_yearmonth(df, "Date")
 
@@ -147,37 +161,20 @@ def prepare_universe_daily_10y(
     - compute Return from Close
     - drop rows where Return is NaN (first obs per ticker)
     - merge RF on Date (Timestamp normalized on both sides)
+    - forward-fill RF within ticker, matching existing notebook behavior
     - compute Excess_return = Return - RF
     """
-    df_rf_daily = df_rf_daily.reset_index()
-    df_rf_daily['Date'] = pd.to_datetime(df_rf_daily['Date']).dt.date
+    df = sort_by_ticker_date(df_init_univ_daily_10y)
 
-    df_init_univ_daily_10y['Return'] = df_init_univ_daily_10y.groupby('Ticker')['Close'].pct_change()
-    df_init_univ_daily_10y.dropna(subset=['Return'], inplace=True)
-    df_init_univ_daily_10y['Date'] = pd.to_datetime(df_init_univ_daily_10y['Date']).dt.date
-    df_init_univ_daily_10y = df_init_univ_daily_10y.reset_index()
-    df_init_univ_daily_10y = df_init_univ_daily_10y.merge(df_rf_daily, on='Date', how='left')
-    df_init_univ_daily_10y['RF'] = df_init_univ_daily_10y['RF'].astype(float)
-    df_init_univ_daily_10y['RF'] = df_init_univ_daily_10y.groupby('Ticker')['RF'].ffill()
-    df_init_univ_daily_10y['Excess_return'] = df_init_univ_daily_10y['Return'] - df_init_univ_daily_10y['RF']
-    return df_init_univ_daily_10y
+    df = compute_return(df, "Close")
+    df = df.dropna(subset=["Return"]).copy()
 
-    #=================================
-    # df = sort_by_ticker_date(df_univ_daily)
+    rf = standardize_rf_daily(df_rf_daily)
+    df = df.merge(rf, on="Date", how="left")
 
-    # df = compute_return(df, "Close")
-    # df = df.dropna(subset=["Return"])  # only first obs per ticker
+    df["RF"] = pd.to_numeric(df["RF"], errors="coerce")
+    df["RF"] = df.groupby("Ticker", sort=False)["RF"].ffill()
 
-    # # RF merge: normalize both sides to midnight timestamps
-    # rf = standardize_rf_daily(df_rf_daily)
-    
-    # df["Date"] = pd.to_datetime(df["Date"], errors="coerce").dt.normalize()
+    df["Excess_return"] = df["Return"] - df["RF"]
 
-    # df = df.merge(rf, on="Date", how="left")
-    # df['RF'] = df['RF'].astype(float)
-    # df['RF'] = df.groupby('Ticker')['RF'].ffill()
-
-
-    # df["Excess_return"] = df["Return"] - df["RF"]
-
-    # return df.reset_index(drop=True)
+    return df.reset_index(drop=True)
