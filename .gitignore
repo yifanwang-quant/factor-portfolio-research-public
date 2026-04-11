@@ -28,3 +28,8 @@ notebooks/src_x_ray.ipynb
 repackage_input_for_gpt/
 
 src_consolidation_tool.ipynb
+
+# CLI / research run outputs
+outputs/
+.pytest_cache/
+__pycache__/
