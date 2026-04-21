@@ -1,5 +1,13 @@
 from __future__ import annotations
 
+"""
+Pipeline wrapper for the Black-Litterman portfolio construction workflow.
+
+This module keeps the orchestration logic in one place while leaving the
+underlying calculations inside domain-specific modules. The goal is to make
+the notebook thinner without changing the underlying research behaviour.
+"""
+
 from typing import Any
 
 import numpy as np
@@ -55,11 +63,51 @@ def run_bl_pipeline(
     viz_verbose: bool = False,
 ) -> dict[str, Any]:
     """
-    End-to-end BL orchestration wrapper.
+    Run the full Black-Litterman workflow from candidate selection to reporting.
 
-    It intentionally keeps all math inside existing domain modules and only
-    coordinates the workflow, so notebook outputs remain consistent while the
-    notebook becomes thinner.
+    Parameters
+    ----------
+    df_final_comp_score : pd.DataFrame
+        Final ranked candidate universe used to select top securities.
+    df_init_univ_daily_10y : pd.DataFrame
+        Daily universe dataset used for market-input preparation.
+    df_init_univ_monthly_10y : pd.DataFrame
+        Monthly universe dataset used for Black-Litterman return estimation.
+    top_n : int, default 25
+        Number of top-ranked non-ETF securities to include before adding ETFs.
+    snapshot_date : str, default "2025-06-30"
+        Date used to freeze the candidate selection snapshot.
+    fx_date : str, default "2025-07-29"
+        FX conversion date used in market-cap preparation.
+    drop_row_5 : bool, default True
+        Preserves notebook-equivalent handling inside market-input preparation.
+    years : int, default 5
+        Return lookback window for Black-Litterman estimation.
+    tau : float | None, default None
+        Black-Litterman prior uncertainty scalar. If None, defaults to
+        1 / (years * 12), matching the monthly return horizon.
+    assumed_sharpe : float, default 0.5
+        Assumed market Sharpe ratio used to infer risk aversion.
+    views : list[dict[str, Any]] | None, default None
+        User views passed into the Black-Litterman pick-matrix builder.
+    etf_names : list[str] | None, default None
+        ETF ticker list used in constrained optimisation.
+    mv_* : various
+        Mean-variance optimisation controls.
+    sr_* : various
+        Max-Sharpe bisection controls.
+    lambda_grid : np.ndarray | None, default None
+        Lambda grid used for visualisation of composition changes.
+    viz_solver : str, default "ECOS"
+        Solver used in chart-related optimisation calls.
+    viz_verbose : bool, default False
+        Verbosity flag for chart-related optimisation calls.
+
+    Returns
+    -------
+    dict[str, Any]
+        Dictionary containing intermediate objects, optimisation outputs,
+        reporting tables, and chart objects from the BL workflow.
     """
     if views is None:
         views = DEFAULT_BL_VIEWS.copy()
@@ -73,9 +121,9 @@ def run_bl_pipeline(
     if lambda_grid is None:
         lambda_grid = np.logspace(-2, 1, 60)
 
-    # -------------------------------------------------------
-    # Market input preparation
-    # -------------------------------------------------------
+    # ---------------------------------------------------------------------
+    # 1) Prepare the equity + ETF candidate set and related market inputs.
+    # ---------------------------------------------------------------------
     bl_market_inputs = bl_market_weights.prepare_bl_market_inputs(
         df_final_comp_score=df_final_comp_score,
         df_init_univ_daily_10y=df_init_univ_daily_10y,
@@ -96,29 +144,30 @@ def run_bl_pipeline(
     df_candidate_monthly_returns = bl_market_inputs["df_candidate_monthly_returns"]
     etf_holdings_dfs = bl_market_inputs["etf_holdings_dfs"]
 
-    # -------------------------------------------------------
-    # BL prior / posterior
-    # -------------------------------------------------------
+    # ---------------------------------------------------------------------
+    # 2) Estimate the prior market distribution and BL posterior.
+    # ---------------------------------------------------------------------
     df5, ret_wide = bl_covariance.build_bl_return_window(
         df_candidate_monthly_returns=df_candidate_monthly_returns,
         years=years,
     )
 
-    df_Sigma = bl_covariance.estimate_ledoit_wolf_covariance(
+    # Ledoit-Wolf shrinkage helps stabilise the covariance estimate.
+    df_sigma = bl_covariance.estimate_ledoit_wolf_covariance(
         ret_wide=ret_wide,
         annualization_factor=12.0,
     )
 
-    tickers_alphabet = df_Sigma.index.tolist()
+    tickers_alphabet = df_sigma.index.tolist()
 
-    w = bl_covariance.compute_market_cap_weights(
+    market_weights = bl_covariance.compute_market_cap_weights(
         df_candidates_mv=df_candidates_mv,
         tickers=tickers_alphabet,
     )
 
-    w_vec, Sigma, sigma_mkt = bl_covariance.compute_market_portfolio_stats(
-        w=w,
-        df_sigma=df_Sigma,
+    w_vec, sigma, sigma_mkt = bl_covariance.compute_market_portfolio_stats(
+        w=market_weights,
+        df_sigma=df_sigma,
     )
 
     lam = bl_covariance.compute_risk_aversion_from_market_portfolio(
@@ -127,80 +176,80 @@ def run_bl_pipeline(
     )
 
     pi_fix = bl_covariance.compute_implied_equilibrium_returns(
-        df_sigma=df_Sigma,
-        w=w,
+        df_sigma=df_sigma,
+        w=market_weights,
         lam=lam,
     )
-
     pi_fix_m = bl_core.annual_to_monthly(pi_fix)
 
+    priors_by_ticker = pd.DataFrame(
+        {
+            "Ticker": tickers_alphabet,
+            "Cap_Weight": market_weights.reindex(tickers_alphabet).values,
+            "Pi_Annual": pi_fix.reindex(tickers_alphabet).values,
+        }
+    )
+
     df_priors = (
-        pd.DataFrame(
-            {
-                "Ticker": tickers_alphabet,
-                "Cap_Weight": w.reindex(tickers_alphabet).values,
-                "Pi_Annual": pi_fix.reindex(tickers_alphabet).values,
-            }
-        )
+        priors_by_ticker
         .dropna(subset=["Ticker", "Pi_Annual"])
         .sort_values("Pi_Annual", ascending=False)
         .reset_index(drop=True)
     )
 
-    pi = df_priors.set_index("Ticker")["Pi_Annual"].reindex(tickers_alphabet).values
+    priors_indexed = df_priors.set_index("Ticker")
+    cap_weight = priors_indexed["Cap_Weight"].reindex(tickers_alphabet).values
+    pi = priors_indexed["Pi_Annual"].reindex(tickers_alphabet).values
 
     P, q_vec, conf = bl_views.build_pick_matrix_q_confidences(
         views=views,
         ticker_list=tickers_alphabet,
     )
 
-    Omega = bl_views.build_omega(
+    omega = bl_views.build_omega(
         P=P,
-        sigma=Sigma,
+        sigma=sigma,
         tau=tau,
         confidences=conf,
     )
 
-    mu_bl, Sigma_bl = bl_core.compute_bl_posterior(
+    mu_bl, sigma_bl = bl_core.compute_bl_posterior(
         pi=pi,
-        sigma=Sigma,
+        sigma=sigma,
         P=P,
         q=q_vec,
-        omega=Omega,
+        omega=omega,
         tau=tau,
     )
 
-    w_bl_Sigma, w_bl_SigmaBL, w_bl_longonly = bl_core.compute_unconstrained_bl_weights(
+    w_bl_sigma, w_bl_sigma_bl, w_bl_long_only = bl_core.compute_unconstrained_bl_weights(
         mu_bl=mu_bl,
-        sigma=Sigma,
-        sigma_bl=Sigma_bl,
+        sigma=sigma,
+        sigma_bl=sigma_bl,
         lam=lam,
     )
-
-    cap_weight = df_priors.set_index("Ticker")["Cap_Weight"].reindex(tickers_alphabet).values
-    pi = df_priors.set_index("Ticker")["Pi_Annual"].reindex(tickers_alphabet).values
 
     out = bl_core.build_bl_output_table(
         tickers_alphabet=tickers_alphabet,
         cap_weight=cap_weight,
         pi=pi,
         mu_bl=mu_bl,
-        w_bl_sigma=w_bl_Sigma,
-        w_bl_sigma_bl=w_bl_SigmaBL,
-        w_bl_long_only=w_bl_longonly,
+        w_bl_sigma=w_bl_sigma,
+        w_bl_sigma_bl=w_bl_sigma_bl,
+        w_bl_long_only=w_bl_long_only,
         df_priors=df_priors,
     )
 
-    bl_closed_form_return = float(w_bl_Sigma @ mu_bl)
-    bl_closed_form_var = float(w_bl_Sigma @ Sigma @ w_bl_Sigma)
+    bl_closed_form_return = float(w_bl_sigma @ mu_bl)
+    bl_closed_form_var = float(w_bl_sigma @ sigma @ w_bl_sigma)
     bl_closed_form_vol = float(np.sqrt(max(bl_closed_form_var, 0.0)))
 
-    # -------------------------------------------------------
-    # MV optimization
-    # -------------------------------------------------------
+    # ---------------------------------------------------------------------
+    # 3) Solve constrained mean-variance optimisation on BL returns.
+    # ---------------------------------------------------------------------
     mv_result = portfolio_optimizers.solve_bl_mean_variance(
         mu=mu_bl,
-        sigma=Sigma,
+        sigma=sigma,
         tickers=tickers_alphabet,
         etf_names=etf_names,
         lam=lam,
@@ -212,26 +261,26 @@ def run_bl_pipeline(
         min_solver=mv_min_solver,
     )
 
-    w_opt = pd.Series(
+    mv_weights = pd.Series(
         mv_result["weights"],
         index=tickers_alphabet,
         name="MV_BL_Weights",
     )
-    w_mv_df = w_opt.to_frame(name="W_MV_B_L_ETF5-15")
+    w_mv_df = mv_weights.to_frame(name="W_MV_B_L_ETF5-15")
 
     out = out.join(w_mv_df, how="left")
     mv_col = out.pop("W_MV_B_L_ETF5-15")
     out.insert(0, "W_MV_B_L_ETF5-15", mv_col)
 
-    # -------------------------------------------------------
-    # Max Sharpe optimization
-    # -------------------------------------------------------
-    is_etf = np.array([t in etf_names for t in tickers_alphabet], dtype=bool)
+    # ---------------------------------------------------------------------
+    # 4) Solve constrained max-Sharpe optimisation on BL returns.
+    # ---------------------------------------------------------------------
+    is_etf = np.array([ticker in etf_names for ticker in tickers_alphabet], dtype=bool)
     is_non_etf = ~is_etf
 
     max_sharpe_result = portfolio_optimizers.max_sharpe_soc_bisection(
         mu=mu_bl,
-        sigma=Sigma,
+        sigma=sigma,
         is_etf=is_etf,
         is_non_etf=is_non_etf,
         t_lo=sr_t_lo,
@@ -253,10 +302,10 @@ def run_bl_pipeline(
     sr_col = out.pop("W_SR_B_L_ETF5-15")
     out.insert(0, "W_SR_B_L_ETF5-15", sr_col)
 
-    # -------------------------------------------------------
-    # Reporting
-    # -------------------------------------------------------
-    df_BL_rtn_wgt = bl_reporting.build_bl_return_weight_table(
+    # ---------------------------------------------------------------------
+    # 5) Build reporting outputs and diagnostic charts.
+    # ---------------------------------------------------------------------
+    df_bl_rtn_wgt = bl_reporting.build_bl_return_weight_table(
         out=out,
         posterior_col="Mu_BL",
         prior_col="Pi_prior",
@@ -266,23 +315,20 @@ def run_bl_pipeline(
         ascending=False,
     )
 
-    # -------------------------------------------------------
-    # Charts
-    # -------------------------------------------------------
     charts = bl_visualization.build_bl_lambda_composition_charts(
         tickers_alphabet=tickers_alphabet,
         etf_names=etf_names,
         pi=pi,
-        sigma=Sigma,
+        sigma=sigma,
         mu_bl=mu_bl,
-        sigma_bl=Sigma_bl,
+        sigma_bl=sigma_bl,
         lambdas=lambda_grid,
         solver=viz_solver,
         verbose=viz_verbose,
     )
 
     return {
-        # market input stage
+        # Market-input stage
         "bl_market_inputs": bl_market_inputs,
         "top_25_tickers": top_25_tickers,
         "etf_tickers": etf_tickers,
@@ -293,14 +339,14 @@ def run_bl_pipeline(
         "df_candidates_mv": df_candidates_mv,
         "df_candidate_monthly_returns": df_candidate_monthly_returns,
         "etf_holdings_dfs": etf_holdings_dfs,
-        # prior / posterior stage
+        # Prior / posterior stage
         "df5": df5,
         "ret_wide": ret_wide,
-        "df_Sigma": df_Sigma,
+        "df_Sigma": df_sigma,
         "tickers_alphabet": tickers_alphabet,
-        "w": w,
+        "w": market_weights,
         "w_vec": w_vec,
-        "Sigma": Sigma,
+        "Sigma": sigma,
         "sigma_mkt": sigma_mkt,
         "lam": lam,
         "pi_fix": pi_fix,
@@ -311,19 +357,19 @@ def run_bl_pipeline(
         "P": P,
         "q": q_vec,
         "conf": conf,
-        "Omega": Omega,
+        "Omega": omega,
         "mu_bl": mu_bl,
-        "Sigma_bl": Sigma_bl,
-        "w_bl_Sigma": w_bl_Sigma,
-        "w_bl_SigmaBL": w_bl_SigmaBL,
-        "w_bl_longonly": w_bl_longonly,
+        "Sigma_bl": sigma_bl,
+        "w_bl_Sigma": w_bl_sigma,
+        "w_bl_SigmaBL": w_bl_sigma_bl,
+        "w_bl_longonly": w_bl_long_only,
         "out": out,
         "bl_closed_form_return": bl_closed_form_return,
         "bl_closed_form_vol": bl_closed_form_vol,
-        # optimized stage
+        # Optimised stage
         "mv_result": mv_result,
         "max_sharpe_result": max_sharpe_result,
-        "df_BL_rtn_wgt": df_BL_rtn_wgt,
-        # chart stage
+        "df_BL_rtn_wgt": df_bl_rtn_wgt,
+        # Chart stage
         **charts,
     }
