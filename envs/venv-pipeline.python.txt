@@ -1,2 +1,0 @@
-3.12.12 (main, Oct  9 2025, 11:07:00) [Clang 17.0.0 (clang-1700.6.3.2)]
-/Users/yifanwang/Documents/factor-portfolio-research/.venv/bin/python
