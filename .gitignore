@@ -35,3 +35,5 @@ outputs/
 __pycache__/
 
 *.egg-info/
+env/
+envs/
