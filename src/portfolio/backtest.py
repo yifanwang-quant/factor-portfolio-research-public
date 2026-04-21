@@ -1,5 +1,13 @@
 from __future__ import annotations
 
+"""
+Backtest helpers for turning optimised portfolio weights into return series.
+
+The functions in this module are intentionally lightweight and notebook-aligned:
+they build the selected return panel, create a fixed weight schedule, and
+compute portfolio excess returns from those inputs.
+"""
+
 from dateutil.relativedelta import relativedelta
 import numpy as np
 import pandas as pd
@@ -11,8 +19,9 @@ def filter_weighted_tickers(
     min_weight: float = 0.005,
 ) -> pd.DataFrame:
     """
-    Keep only securities whose optimized weight is at least min_weight.
-    Assumes the ticker is the dataframe index, matching the notebook.
+    Keep only securities whose optimised weight meets the minimum threshold.
+
+    Assumes the ticker is the dataframe index, matching the notebook output.
     """
     return df_bl_rtn_wgt[df_bl_rtn_wgt[weight_col] >= min_weight].copy()
 
@@ -30,9 +39,7 @@ def build_return_panel(
     trailing lookback window.
     """
     df_candidate_daily_returns = (
-        df_init_univ_daily_10y[
-            df_init_univ_daily_10y[ticker_col].isin(tickers)
-        ]
+        df_init_univ_daily_10y[df_init_univ_daily_10y[ticker_col].isin(tickers)]
         .loc[:, [ticker_col, date_col, return_col]]
         .copy()
     )
@@ -55,6 +62,7 @@ def build_return_panel(
         .sort_index()
     )
 
+    # Missing daily returns are treated as zero only after the panel is formed.
     ret_wide = ret_wide.dropna(axis=1, how="all").fillna(0.0)
 
     return ret_wide
@@ -66,14 +74,10 @@ def build_fixed_weight_schedule(
     weight_col: str = "Optimal Weight(W_Opt)",
 ) -> pd.DataFrame:
     """
-    Create a fixed-weight schedule starting on the first return date and then
-    forward-filled across the whole return panel index.
+    Create a fixed weight schedule starting on the first return date and then
+    forward-filled across the full return-panel index.
     """
-    w_fixed = (
-        df_bl_rtn_wgt[weight_col]
-        .reindex(ret_wide.columns)
-        .fillna(0.0)
-    )
+    w_fixed = df_bl_rtn_wgt[weight_col].reindex(ret_wide.columns).fillna(0.0)
 
     w_reb = pd.DataFrame([w_fixed], index=[ret_wide.index[0]])
     w_reb = w_reb.reindex(ret_wide.index, method="ffill")
@@ -87,7 +91,9 @@ def expand_daily_weights(
 ) -> pd.DataFrame:
     """
     Forward-fill weights from each rebalance date to the next date in ret_wide.
-    Keeps fixed weights as-is (no daily rebalancing).
+
+    This preserves fixed weights between rebalance dates rather than assuming
+    continuous daily re-optimisation.
     """
     w_reb = w_reb.reindex(columns=ret_wide.columns).fillna(0.0)
     w_daily = w_reb.reindex(ret_wide.index.union(w_reb.index)).sort_index().ffill()
@@ -101,16 +107,17 @@ def portfolio_returns_from_weights(
     w_reb: pd.DataFrame,
 ) -> pd.Series:
     """
-    Compute portfolio excess return series from return panel and rebalance weights.
+    Compute the daily portfolio excess-return series from a return panel and
+    rebalance-weight schedule.
+
     Missing returns are treated as zero contribution.
     """
     w_daily = expand_daily_weights(w_reb=w_reb, ret_wide=ret_wide)
-
-    r = ret_wide.fillna(0.0)
+    returns_filled = ret_wide.fillna(0.0)
 
     port_ret = pd.Series(
-        np.einsum("ij,ij->i", r.values, w_daily.values),
-        index=r.index,
+        np.einsum("ij,ij->i", returns_filled.values, w_daily.values),
+        index=returns_filled.index,
         name="PortExcess",
     )
     return port_ret
@@ -124,12 +131,12 @@ def build_backtest_inputs(
     lookback_years: int = 5,
 ):
     """
-    Full helper for notebook cell 20.
+    Build the standard backtest inputs used in notebook Cell 20.
 
     Returns
     -------
     tuple
-        (df_BL_wgt, ret_wide, w_reb, port_excess)
+        (df_bl_wgt, ret_wide, w_reb, port_excess)
     """
     df_bl_wgt = filter_weighted_tickers(
         df_bl_rtn_wgt=df_bl_rtn_wgt,
