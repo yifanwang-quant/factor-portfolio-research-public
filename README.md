@@ -72,7 +72,7 @@ Check methodology details on [`docs/methodology.md`](docs/methodology.md)
 - Relative to Momentum, Value, and Quality, this suggests that a large share of observed return variation is explained by **broad market exposure** rather than by strong standalone factor premia.
 - This interpretation is consistent with the factor backtest summary where the Market portfolio shows the **highest annual return and Sharpe ratio**.
 
-![Cumulative factor returns](assets/images/Factor_cumulative_return.png)
+![Cumulative factor returns](assets/images/factor-cumulative-return.png)
 
 ---
 
@@ -82,7 +82,7 @@ Check methodology details on [`docs/methodology.md`](docs/methodology.md)
 - Its return profile is not dominant, but it appears to contribute more through **stability and downside control** than through raw outperformance.
 - This is consistent with the report’s factor summary, where Quality has the **lowest annualised volatility and shallowest drawdown**
 
-![Rolling 5Y annualised volatility](assets/images/factor_rolling_5y_ann_vol.png)
+![Rolling 5Y annualised volatility](assets/images/factor-rolling-5y-ann-vol.png)
 
 ---
 ### 3. Diversification reshapes stock selection
@@ -91,7 +91,7 @@ Check methodology details on [`docs/methodology.md`](docs/methodology.md)
 - Securities with distinct return drivers (e.g. private equity, European industrials) ranked higher due to diversification benefits.
 - Portfolio construction is therefore not about picking the “best” assets individually, but how assets interact within a portfolio.
 
-![Final scoring rank](assets/images/Scoring_rank.png)
+![Final scoring rank](assets/images/scoring-rank.png)
 
 ---
 
@@ -102,7 +102,7 @@ As shown in chart below, varying the risk-aversion parameter showed that the sam
 * Moderate risk aversion → balanced diversification across assets
 * High risk aversion → defensive, ETF-heavy allocations
 
-![Composition_vs_Lambda](assets/images/Composition_vs_Lambda.png)
+![Composition_vs_Lambda](assets/images/composition-vs-lambda.png)
 
 
 
