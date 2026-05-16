@@ -1,5 +1,8 @@
 from __future__ import annotations
-
+"""
+Provides Plotly and ipywidgets helpers for interactive 
+factor-regression dashboards in notebooks.
+"""
 import pandas as pd
 import plotly.graph_objects as go
 import ipywidgets as widgets

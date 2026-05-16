@@ -1,5 +1,10 @@
 # src/utils/checks.py
 from __future__ import annotations
+"""
+Provides reusable validation helpers for required columns, 
+null checks, duplicate checks, date ordering, and coverage 
+checks.
+"""
 import pandas as pd
 
 

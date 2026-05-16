@@ -1,5 +1,9 @@
 # src/utils/dates.py
 from __future__ import annotations
+"""
+Provides small date-formatting and month-end sampling helpers 
+shared by data preparation and reporting logic.
+"""
 import pandas as pd
 
 def to_yyyymm(series) -> pd.Series:

@@ -1,5 +1,8 @@
 from __future__ import annotations
-
+"""
+Provides a generic rolling OLS implementation 
+used by factor and portfolio diagnostics.
+"""
 import pandas as pd
 import statsmodels.api as sm
 

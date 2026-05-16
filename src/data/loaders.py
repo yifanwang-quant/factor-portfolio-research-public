@@ -1,5 +1,9 @@
 from __future__ import annotations
-
+"""
+Loads universe and factor datasets from the project data 
+folders and standardises factor labels, RF series, and 
+ticker conventions.
+"""
 from pathlib import Path
 import pandas as pd
 

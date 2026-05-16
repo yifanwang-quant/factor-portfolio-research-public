@@ -101,3 +101,94 @@ which includes:
 * Step-by-step transparency of the methodology
 * Access to intermediate calculations
 * Validation of the modular pipeline
+
+---
+## Expanded library call map
+
+```mermaid
+flowchart LR
+    subgraph Script["scripts/run_research_pipeline.py"]
+        main["main()"]
+        parser["build_parser()"]
+        savecsv["save_csv()"]
+        savehtml["save_plotly_html()"]
+    end
+
+    subgraph Data["src.data"]
+        loadm["load_universe_monthly_10y()"]
+        loadd["load_universe_daily_10y()"]
+        loadfm["load_factors_monthly()"]
+        loadfd["load_factors_daily()"]
+        prepm["prepare_universe_monthly_10y()"]
+        prepd["prepare_universe_daily_10y()"]
+    end
+
+    subgraph Scoring["src.scoring + src.metrics"]
+        hist["compute_risk_return_score()"]
+        corr["compute_correlation_score()"]
+        corrmetrics["src.metrics.correlation helpers"]
+        fexp["compute_factor_exposure_score()"]
+        comp["compute_final_composite_score()"]
+        perf["src.metrics.perf helpers"]
+    end
+
+    subgraph Factors["src.factors + src.analytics"]
+        feq["prepare_equity_factor_data()"]
+        fregc["run_factor_regression_combined()"]
+        fregs["run_factor_regression_separate()"]
+        sample["sample_to_quarterly()"]
+    end
+
+    subgraph BL["src.pipeline.run_bl + src.bl + src.portfolio.optimizers"]
+        blpipe["run_bl_pipeline()"]
+        mkt["prepare_bl_market_inputs()"]
+        cov["BL covariance / priors helpers"]
+        views["BL view matrix + omega helpers"]
+        core["compute_bl_posterior() / BL weights"]
+        opt["solve_bl_mean_variance() / max_sharpe_soc_bisection()"]
+        blrep["build_bl_return_weight_table()"]
+        blviz["build_bl_lambda_composition_charts()"]
+    end
+
+    subgraph Backtest["src.pipeline.run_backtest + src.portfolio"]
+        btpipe["run_backtest_pipeline()"]
+        btin["build_backtest_inputs()"]
+        diag["run_portfolio_factor_diagnostics()"]
+        rep["build_portfolio_reporting_pack()"]
+        pfig["build_portfolio_factor_figures()"]
+    end
+
+    main --> parser
+    main --> loadm --> prepm
+    main --> loadfm --> prepm
+    main --> loadd --> prepd
+    main --> loadfd --> prepd
+    main --> hist --> perf
+    main --> corr --> corrmetrics
+    main --> feq --> fregc --> sample
+    main --> feq --> fregs --> sample
+    fregc --> fexp
+    fregs --> fexp
+    hist --> comp
+    corr --> comp
+    fexp --> comp
+    comp --> blpipe
+    prepd --> blpipe
+    prepm --> blpipe
+    blpipe --> mkt
+    blpipe --> cov
+    blpipe --> views
+    blpipe --> core
+    blpipe --> opt
+    blpipe --> blrep
+    blpipe --> blviz
+    blrep --> btpipe
+    btpipe --> btin
+    btpipe --> diag --> pfig
+    btpipe --> rep
+    blpipe --> savecsv
+    btpipe --> savecsv
+    blviz --> savehtml
+    pfig --> savehtml
+```
+

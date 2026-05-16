@@ -1,5 +1,9 @@
 from __future__ import annotations
-
+"""
+Runs rolling security-level factor regressions used to 
+estimate alpha, factor betas, and downstream factor-exposure 
+scores.
+"""
 import pandas as pd
 import statsmodels.api as sm
 from sklearn.linear_model import LinearRegression

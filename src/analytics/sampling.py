@@ -1,5 +1,8 @@
 from __future__ import annotations
-
+"""
+Provides quarter-end and as-of-date sampling utilities 
+used to reduce rolling daily results to reporting frequency.
+"""
 from typing import Dict
 
 import pandas as pd

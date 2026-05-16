@@ -149,3 +149,27 @@ project-root/
 - `src/utils/` — general utilities and checks
 - `src/metrics/` — reusable performance and correlation metric calculations used across scoring and factor modules
 
+---
+## High-level execution flow
+
+```mermaid
+flowchart TD
+    A["scripts/run_research_pipeline.py<br/>main()"] --> B["Load raw/processed data<br/>src.data.loaders"]
+    B --> C["Prepare monthly/daily universe<br/>src.data.prep"]
+    C --> D["Historical risk-return score<br/>src.scoring.historical.compute_risk_return_score"]
+    C --> E["Correlation score<br/>src.scoring.correlation.compute_correlation_score"]
+    C --> F["Factor regression data<br/>src.factors.regression.prepare_equity_factor_data"]
+    F --> G["Rolling multi-factor regression<br/>run_factor_regression_combined"]
+    F --> H["Rolling single-factor regression<br/>run_factor_regression_separate"]
+    G --> I["Factor exposure score<br/>src.scoring.factor_exposure.compute_factor_exposure_score"]
+    H --> I
+    D --> J["Final composite score<br/>src.scoring.composite.compute_final_composite_score"]
+    E --> J
+    I --> J
+    J --> K["Black-Litterman pipeline<br/>src.pipeline.run_bl.run_bl_pipeline"]
+    C --> K
+    K --> L["Backtest + diagnostics pipeline<br/>src.pipeline.run_backtest.run_backtest_pipeline"]
+    C --> L
+    L --> M["Save tables, charts, and run_summary.json"]
+    K --> M
+```

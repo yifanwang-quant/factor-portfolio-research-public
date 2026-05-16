@@ -1,10 +1,9 @@
 from __future__ import annotations
 
 """
-Factor-exposure scoring utilities.
-
-This module reproduces the notebook logic used to turn rolling regression
-outputs into a cross-sectional factor-exposure ranking.
+Builds the factor-exposure score from rolling regression 
+outputs using cross-sectional standardisation and 
+time-weighted aggregation.
 """
 
 from functools import reduce

@@ -1,3 +1,9 @@
+"""
+Defines central project paths and directory helpers so all data-loading and output-writing code 
+can resolve files relative to the repository root rather than relying on the current working 
+directory.
+"""
+
 from __future__ import annotations
 from pathlib import Path
 

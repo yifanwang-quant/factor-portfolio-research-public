@@ -1,5 +1,9 @@
 from __future__ import annotations
-
+"""
+Prepares factor return datasets and calculates factor-level
+performance, rolling risk/return metrics, and market-factor 
+rolling regressions.
+"""
 import numpy as np
 import pandas as pd
 import statsmodels.api as sm
