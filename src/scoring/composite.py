@@ -1,5 +1,9 @@
 from __future__ import annotations
-
+"""
+Combines historical performance, factor exposure, and 
+correlation ranks into the final candidate ranking used by 
+the BL pipeline.
+"""
 import pandas as pd
 
 

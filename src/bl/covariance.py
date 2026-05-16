@@ -1,5 +1,9 @@
 from __future__ import annotations
-
+"""
+Contains return-window, covariance, market-weight, 
+risk-aversion, and equilibrium-prior calculations 
+used by the Black-Litterman model.
+"""
 import numpy as np
 import pandas as pd
 from dateutil.relativedelta import relativedelta

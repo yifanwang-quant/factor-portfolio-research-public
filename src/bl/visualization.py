@@ -1,5 +1,9 @@
 from __future__ import annotations
-
+"""
+Builds Plotly composition charts showing how constrained 
+Black-Litterman portfolio weights change across volatility 
+and risk-aversion settings.
+"""
 import colorsys
 
 import numpy as np
@@ -18,11 +22,17 @@ DEFAULT_KEY_COLORS = {
 
 
 def _hsl_hex(h: float, s: float = 0.66, l: float = 0.52) -> str:
+    """
+    hsl hex helper used by this module.
+    """
     r, g, b = colorsys.hls_to_rgb(h, l, s)
     return f"#{int(r * 255):02x}{int(g * 255):02x}{int(b * 255):02x}"
 
 
 def _golden_ratio_palette(k: int, s: float = 0.66, l: float = 0.52) -> list[str]:
+    """
+    golden ratio palette helper used by this module. 
+    """
     phi = 0.6180339887498949
     h0 = 0.11
     return [_hsl_hex((h0 + i * phi) % 1.0, s=s, l=l) for i in range(k)]

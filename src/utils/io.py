@@ -1,6 +1,9 @@
 # src/utils/io.py
 from __future__ import annotations
-
+"""
+Provides thin read/write wrappers around pandas 
+IO functions so file access is consistent across modules.
+"""
 from pathlib import Path
 import pandas as pd
 

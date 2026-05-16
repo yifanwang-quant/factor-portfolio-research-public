@@ -1,11 +1,8 @@
 from __future__ import annotations
 
 """
-Historical risk-return scoring utilities.
-
-This module reproduces the notebook logic used to rank securities from
-multi-horizon performance metrics such as return, Sharpe, Sortino,
-and max drawdown.
+Builds the historical risk-return score from multi-horizon 
+performance metrics and ranks securities cross-sectionally.
 """
 
 import numpy as np

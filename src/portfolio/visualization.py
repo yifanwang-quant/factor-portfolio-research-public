@@ -1,5 +1,8 @@
 from __future__ import annotations
-
+"""
+Builds portfolio-level Plotly alpha and beta diagnostic 
+figures.
+"""
 from typing import Dict, Iterable
 
 import pandas as pd

@@ -1,5 +1,8 @@
 from __future__ import annotations
-
+"""
+Solves constrained Black-Litterman mean-variance and 
+max-Sharpe optimisation problems with ETF band constraints.
+"""
 import numpy as np
 import cvxpy as cp
 

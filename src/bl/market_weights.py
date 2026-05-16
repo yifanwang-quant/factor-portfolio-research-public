@@ -1,5 +1,10 @@
 from __future__ import annotations
-
+"""
+Builds the market-cap and ETF-holdings inputs required 
+for Black-Litterman priors, including Yahoo ticker mapping, 
+market-cap retrieval, ETF holding aggregation, and 
+candidate universe assembly.
+"""
 import numpy as np
 import pandas as pd
 import yfinance as yf
@@ -14,6 +19,9 @@ DEFAULT_MAPPING_PATH = UNIVERSE_DIR / "Ticker mapping.csv"
 
 
 def _clean_provider_ticker(series: pd.Series) -> pd.Series:
+    """
+    clean provider ticker helper used by this module. 
+    """
     return (
         series.astype(str)
         .str.split()
@@ -23,6 +31,9 @@ def _clean_provider_ticker(series: pd.Series) -> pd.Series:
 
 
 def _safe_float_close(x) -> float | None:
+    """
+    safe float close helper used by this module.
+    """
     try:
         return float(pd.Series([x]).squeeze())
     except Exception:
@@ -30,6 +41,9 @@ def _safe_float_close(x) -> float | None:
 
 
 def _latest_row_per_ticker(df: pd.DataFrame, ticker_col: str) -> pd.DataFrame:
+    """
+    latest row per ticker helper used by this module. 
+    """
     return (
         df.groupby(ticker_col, as_index=False)
         .apply(lambda x: x.iloc[-1], include_groups=False)
@@ -40,7 +54,9 @@ def get_market_cap_usd(
     ticker: str,
     fx_date: str = "2025-07-29",
 ) -> tuple[str | None, float | None, float | None, float | None]:
-
+    """
+    Get market cap usd helper used by this module.
+    """
     try:
         yf_ticker = to_yf_ticker(ticker)
         fx_date_ts = pd.to_datetime(fx_date)

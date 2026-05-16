@@ -1,5 +1,8 @@
 from __future__ import annotations
-
+"""
+Provides numerical and index/mask helpers used by 
+constrained optimisation routines.
+"""
 import numpy as np
 
 

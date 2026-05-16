@@ -1,5 +1,8 @@
 from __future__ import annotations
-
+"""
+Builds holdings, active-weight, backtest summary, and 
+cumulative-return reporting tables.
+"""
 import numpy as np
 import pandas as pd
 

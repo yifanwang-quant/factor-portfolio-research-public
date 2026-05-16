@@ -1,4 +1,9 @@
 # src/metrics/perf.py
+"""
+Provides lightweight portfolio and return-series performance 
+metrics used across scoring, factor reports, and backtest summaries.
+"""
+
 from __future__ import annotations
 
 import numpy as np

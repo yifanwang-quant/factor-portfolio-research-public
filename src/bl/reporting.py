@@ -1,5 +1,9 @@
 from __future__ import annotations
-
+"""
+Builds notebook- and CLI-ready Black-Litterman reporting 
+tables comparing priors, posteriors, market-cap weights, 
+and optimised weights.
+"""
 import pandas as pd
 
 

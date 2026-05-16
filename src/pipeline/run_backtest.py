@@ -1,3 +1,9 @@
+"""
+Orchestrates the portfolio backtest and factor-diagnostic 
+stage after Black-Litterman optimisation has produced a 
+final weight table.
+"""
+
 from __future__ import annotations
 
 from typing import Any

@@ -1,5 +1,9 @@
 from __future__ import annotations
-
+"""
+Converts human-readable Black-Litterman views into the 
+mathematical pick matrix, view vector, confidence array, 
+and uncertainty matrix.
+"""
 import numpy as np
 
 

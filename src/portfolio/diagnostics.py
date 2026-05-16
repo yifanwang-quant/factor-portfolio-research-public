@@ -1,6 +1,9 @@
 # src/portfolio/diagnostics.py
 from __future__ import annotations
-
+"""
+Aligns portfolio returns with factor returns and runs 
+rolling joint and univariate factor diagnostics.
+"""
 from typing import Dict, Iterable
 
 import pandas as pd
