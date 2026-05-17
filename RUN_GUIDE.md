@@ -16,6 +16,8 @@ The project is structured as a two-stage workflow:
 
 ## Quick Start
 
+\* **IMPORTANT:** The full implementation is mainly provided to recruiters and hiring team for job application and interviewing purposes. Before going through the following procedure, please request the access of full implementation version via my email: gogoyf@gmail.com. 
+
 The following steps simulate running the project on a fresh machine.
 
 ### 1. Clone the Repository

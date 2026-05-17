@@ -140,14 +140,16 @@ project-root/
 ## Package Structure
 
 - `src/data/` — data loading and preparation
-- `src/scoring/` — stock scoring logic
-- `src/bl/` — Black-Litterman model and related reporting / visualisation
-- `src/portfolio/` — optimisation, backtest, diagnostics, and reporting
+- `src/scoring/`(* available on request) — stock scoring logic
+- `src/bl/`(* available on request) — Black-Litterman model and related reporting / visualisation
+- `src/portfolio/`(* available on request) — optimisation, backtest, diagnostics, and reporting
 - `src/pipeline/` — end-to-end orchestration wrappers
 - `src/factors/` — factor performance, regression, and visualisation
 - `src/analytics/` — shared regression and sampling utilities
 - `src/utils/` — general utilities and checks
 - `src/metrics/` — reusable performance and correlation metric calculations used across scoring and factor modules
+
+*\* Note: Selected implementation modules are not included in this public repository for IP protection. Recruiters and hiring teams may request full access via my email: gogoyf@gmail.com.*
 
 ---
 ## High-level execution flow
