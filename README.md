@@ -22,7 +22,7 @@ This project builds a modular equity portfolio construction pipeline that combin
 - Black–Litterman expected return modelling
 - Shrinkage-based covariance estimation (Ledoit–Wolf)  
 - Constrained portfolio optimisation  
-- Portfolio backtesting and diagnostics  
+- Portfolio backtesting and factor-alignment diagnostics  
 
 The objective is to construct portfolios that balance:
 
@@ -58,7 +58,7 @@ Selected securities are passed into a portfolio construction layer:
 - Black–Litterman expected returns (market + model views)  
 - Robust covariance estimation  
 - Constrained optimisation (long-only, ETF bounds)  
-- Backtesting with proper weight lagging  
+- Backtest and factor alignment diagnostics
 
 Check methodology details on [`docs/methodology.md`](docs/methodology.md)
 
@@ -140,16 +140,14 @@ project-root/
 ## Package Structure
 
 - `src/data/` — data loading and preparation
-- `src/scoring/`(* available on request) — stock scoring logic
-- `src/bl/`(* available on request) — Black-Litterman model and related reporting / visualisation
-- `src/portfolio/`(* available on request) — optimisation, backtest, diagnostics, and reporting
+- `src/scoring/` — stock scoring logic
+- `src/bl/` — Black-Litterman model and related reporting / visualisation
+- `src/portfolio/` — optimisation, backtest, diagnostics, and reporting
 - `src/pipeline/` — end-to-end orchestration wrappers
 - `src/factors/` — factor performance, regression, and visualisation
 - `src/analytics/` — shared regression and sampling utilities
 - `src/utils/` — general utilities and checks
 - `src/metrics/` — reusable performance and correlation metric calculations used across scoring and factor modules
-
-*\* Note: Selected implementation modules are not included in this public repository for IP protection. Recruiters and hiring teams may request full access via my email: gogoyf@gmail.com.*
 
 ---
 ## High-level execution flow
@@ -170,7 +168,7 @@ flowchart TD
     I --> J
     J --> K["Black-Litterman pipeline<br/>src.pipeline.run_bl.run_bl_pipeline"]
     C --> K
-    K --> L["Backtest + diagnostics pipeline<br/>src.pipeline.run_backtest.run_backtest_pipeline"]
+    K --> L["Portfolio factor alignment diagnostics pipeline<br/>src.pipeline.run_backtest.run_backtest_pipeline"]
     C --> L
     L --> M["Save tables, charts, and run_summary.json"]
     K --> M
